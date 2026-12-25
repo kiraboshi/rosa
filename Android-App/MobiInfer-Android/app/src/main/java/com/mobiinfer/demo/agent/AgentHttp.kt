@@ -136,7 +136,7 @@ internal class AgentHttp(private val callFactory: Call.Factory, private val guar
     companion object {
         const val DEFAULT_MAX_BYTES = 8 * 1024 * 1024
         private const val CHUNK_BYTES = 8192L
-        private const val USER_AGENT = "MobiInfer-Agent/0.5 (Android)"
+        private const val USER_AGENT = "Rosa-Agent/0.5 (Android)"
         private val METHODS = setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
         private val BODILESS = setOf("GET", "HEAD")
 

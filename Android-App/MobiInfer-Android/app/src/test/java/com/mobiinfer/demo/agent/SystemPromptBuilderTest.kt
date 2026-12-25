@@ -40,7 +40,7 @@ class SystemPromptBuilderTest {
         val prompt = SystemPromptBuilder.build(SystemPromptBuilder.Options(now = now, timeZone = utc))
 
         assertEquals(
-            "You are a helpful assistant running in MobiInfer, an agent that works entirely on the user's Android phone.\n" +
+            "You are a helpful assistant running in Rosa, an agent that works entirely on the user's Android phone.\n" +
                 "\n" +
                 "Guidelines:\n" +
                 "- Be concise in your responses\n" +
@@ -95,7 +95,7 @@ class SystemPromptBuilderTest {
     fun theBuiltInPromptSaysWhoTheAgentIsAndHowItWorks() {
         // The guidelines that were the runtime's are part of it now, so that the agent can change them too.
         assertTrue(SystemPromptBuilder.BUILTIN.startsWith(
-            "You are a helpful assistant running in MobiInfer, an agent that works entirely on the user's Android phone. " +
+            "You are a helpful assistant running in Rosa, an agent that works entirely on the user's Android phone. " +
                 "You can call tools to look things up; use them whenever they give a better answer than memory alone.\n\nGuidelines:\n",
         ))
         for (line in listOf(

@@ -1,8 +1,8 @@
-# MobiInfer · Android App
+# Rosa · Android App
 
 **English** | [中文](README_zh.md)
 
-The on-device **Android** app shipped with **MobiInfer-Android**. It runs large multimodal models **fully locally on a Qualcomm Hexagon NPU (HTP)** — no server, no data leaves the device.
+**Rosa** (formerly MobiInfer) is the on-device **Android** app shipped with the **MobiInfer-Android** repository. It runs large multimodal models **fully locally on a Qualcomm Hexagon NPU (HTP)** — no server, no data leaves the device.
 
 > See **[DEPLOY.md](../DEPLOY.md)** at the repository root for deployment and installation, and **[README](../README.md)** for the engine's capabilities and architecture.
 

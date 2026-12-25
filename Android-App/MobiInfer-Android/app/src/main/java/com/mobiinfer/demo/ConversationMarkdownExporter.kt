@@ -38,7 +38,7 @@ object ConversationMarkdownExporter {
     )
 
     data class ExportLabels(
-        val defaultTitle: String = "MobiInfer Chat Export",
+        val defaultTitle: String = "Rosa Chat Export",
         val modelLabel: String = "Model",
         val exportedAtLabel: String = "Exported",
         val userLabel: String = "User",

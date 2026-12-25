@@ -85,7 +85,7 @@ class DiagnosticReportBuilderTest {
             recentLogs = "   \n  "
         )
 
-        assertTrue(report.contains("# MobiInfer Diagnostic Report"))
+        assertTrue(report.contains("# Rosa Diagnostic Report"))
         assertTrue(report.contains("0.5.7 (code 25)"))
         assertTrue(report.contains("16 (API 36)"))
         assertTrue(report.contains("TestOEM PhoneX"))

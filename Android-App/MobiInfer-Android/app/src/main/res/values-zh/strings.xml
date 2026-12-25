@@ -59,7 +59,7 @@
     <string name="local_api_loopback_label">本机</string>
     <string name="local_api_notification_channel_name">本地 API 服务</string>
     <string name="local_api_notification_channel_desc">在息屏或后台运行时保持本地 API 服务活跃，并提供一键停止入口</string>
-    <string name="local_api_notification_title">MobiInfer 本地 API</string>
+    <string name="local_api_notification_title">Rosa 本地 API</string>
     <string name="local_api_notification_mode_lan">局域网</string>
     <string name="local_api_notification_mode_loopback">仅本机</string>
     <string name="local_api_connect_computer">连接电脑</string>
@@ -89,19 +89,19 @@
     <string name="image_api_connect_details_lan">同一 Wi-Fi 下的电脑可直接调用 http://%1$s:%2$s/v1/images/generations（或使用 USB 调试：adb forward tcp:%2$s tcp:%2$s）</string>
     <string name="image_api_notification_channel_name">文生图本地 API 服务</string>
     <string name="image_api_notification_channel_desc">在息屏或后台运行时保持文生图本地 API 服务活跃，并提供一键停止入口</string>
-    <string name="image_api_notification_title">MobiInfer 文生图 API</string>
+    <string name="image_api_notification_title">Rosa 文生图 API</string>
     <string name="image_api_notif_generating">正在生成图片… · 已收到 %1$d 次请求</string>
     <string name="image_api_notif_idle_count">空闲就绪 · 已处理 %1$d 次请求</string>
     <string name="image_api_capsule_idle">文生图 API %1$s · 空闲</string>
     <string name="image_api_capsule_idle_count">文生图 API %1$s · 空闲 · %2$d 次请求</string>
     <string name="image_api_capsule_generating">文生图 API %1$s · 出图中</string>
     <string name="model_desc_v47_npu">Hexagon 端侧多模态模型；可一键下载主模型、视觉权重、DSpark 草稿和 40 层专家 (35B-A3B)</string>
-    <string name="app_name">MobiInfer</string>
-    <string name="app_name_fork">MobiInfer 智能体</string>
-    <string name="app_title">MobiInfer</string>
-    <string name="app_title_text">MobiInfer</string>
-    <string name="welcome_title">你好，我是 MobiInfer</string>
-    <string name="welcome_title_text">你好，我是 MobiInfer</string>
+    <string name="app_name">Rosa</string>
+    <string name="app_name_fork">Rosa 智能体</string>
+    <string name="app_title">Rosa</string>
+    <string name="app_title_text">Rosa</string>
+    <string name="welcome_title">你好，我是 Rosa</string>
+    <string name="welcome_title_text">你好，我是 Rosa</string>
     <string name="welcome_desc">让我协助你了解知识、获得灵感、提升效率，我可以进行多轮对话互动、根据图片给出信息并进一步解读。</string>
     <string name="welcome_desc_text">让我协助你了解知识、获得灵感、提升效率，我可以进行多轮对话互动，回答你的各种问题。</string>
     <string name="suggestion_1">消费短信\n本地隐私记账</string>
@@ -264,7 +264,7 @@
     <!-- ModelDownloadService / notification -->
     <string name="download_preparing">准备下载...</string>
     <string name="download_complete_short">下载完成</string>
-    <string name="notification_download_title">MobiInfer 模型下载</string>
+    <string name="notification_download_title">Rosa 模型下载</string>
     <string name="notification_channel_name">模型下载</string>
     <string name="notification_channel_desc">在后台下载 MiniCPM-V 模型权重时显示进度</string>
 
@@ -535,7 +535,7 @@
     <string name="image_share">分享</string>
     <string name="image_share_title">分享图片</string>
     <string name="image_save_title">保存图片</string>
-    <string name="image_save_message">图片将保存到系统相册的 MobiInfer 目录。</string>
+    <string name="image_save_message">图片将保存到系统相册的 Rosa 目录。</string>
     <string name="image_save_confirm">保存</string>
     <string name="image_save_done_title">已保存</string>
     <string name="image_save_done">图片已保存到相册。</string>
@@ -698,13 +698,13 @@
     <string name="agent_reload_summary">插件已重新读取：%1$d 个在运行，%2$d 个未运行</string>
     <string name="agent_reload_no_tools">没有工具</string>
     <string name="agent_reload_failed">无法读取插件：%s</string>
-    <string name="agent_accessibility_label">MobiInfer 智能体控制</string>
-    <string name="agent_accessibility_description">让 MobiInfer 智能体查看屏幕内容，并替你点按、输入和滑动，仅在你要求时进行。操作期间屏幕上会显示带有“停止”按钮的标记。</string>
+    <string name="agent_accessibility_label">Rosa 智能体控制</string>
+    <string name="agent_accessibility_description">让 Rosa 智能体查看屏幕内容，并替你点按、输入和滑动，仅在你要求时进行。操作期间屏幕上会显示带有“停止”按钮的标记。</string>
     <string name="agent_shell_confirm_title">在这台手机上运行命令？</string>
     <string name="agent_shell_command">命令</string>
     <string name="agent_shell_always">允许 %1$s 命令且不再询问</string>
     <string name="agent_shell_not_confirmed">用户没有允许该命令。</string>
-    <string name="agent_control_text">MobiInfer 正在操作这台手机</string>
+    <string name="agent_control_text">Rosa 正在操作这台手机</string>
     <string name="agent_control_stop">停止</string>
     <string name="agent_control_channel">智能体设备控制</string>
     <string name="agent_control_notification_hint">点按“停止”可结束智能体正在做的事。</string>
@@ -722,8 +722,8 @@
     <string name="agent_access_copy">复制</string>
     <string name="agent_access_copied">已复制</string>
     <string name="agent_access_open_accessibility">打开无障碍设置</string>
-    <string name="agent_access_service_on">“MobiInfer 智能体控制”服务已开启。</string>
-    <string name="agent_access_service_off">“MobiInfer 智能体控制”服务未开启。</string>
+    <string name="agent_access_service_on">“Rosa 智能体控制”服务已开启。</string>
+    <string name="agent_access_service_off">“Rosa 智能体控制”服务未开启。</string>
     <string name="agent_access_restricted_hint">如果 Android 将其标记为“受限设置”，请先打开应用信息，点按菜单（⋮），允许受限设置。</string>
     <string name="agent_access_screen_service">屏幕截图通过控制服务获取。</string>
     <string name="agent_access_screen_shizuku">屏幕截图通过 Shizuku 获取。</string>
@@ -782,7 +782,7 @@
     <string name="assistant_hint">提问或下达指令…</string>
     <string name="assistant_empty">给我一个任务吧。切换应用后，这段对话仍会保留。</string>
     <string name="assistant_older">较早的消息在应用内。</string>
-    <string name="assistant_open_app">打开 MobiInfer</string>
+    <string name="assistant_open_app">打开 Rosa</string>
     <string name="assistant_close">关闭</string>
     <string name="assistant_status_ready">就绪</string>
     <string name="assistant_status_thinking">思考中…</string>
@@ -793,7 +793,7 @@
     <string name="assistant_status_waiting">等你答复</string>
     <string name="assistant_queued">已排队。智能体完成当前工作后就会发送。</string>
     <string name="assistant_new_thread">已开始新对话。上一段保留在历史记录中。</string>
-    <string name="assistant_opening_app">正在打开 MobiInfer 以加载模型…</string>
+    <string name="assistant_opening_app">正在打开 Rosa 以加载模型…</string>
     <string name="assistant_unavailable">无法打开应用。</string>
     <string name="assistant_unsaved">无法保存这段对话。请检查手机的存储空间。</string>
     <string name="update_available_title">发现新版本 %1$s</string>
@@ -877,7 +877,7 @@
     <string name="export_chat_copied_fallback_toast">已将 Markdown 对话复制到剪贴板</string>
     <string name="export_chat_copied_too_large_toast">对话内容较长，已将 Markdown 复制到剪贴板</string>
     <string name="export_chat_copy_failed_toast">导出失败，无法复制到剪贴板</string>
-    <string name="export_chat_default_title">MobiInfer 对话记录</string>
+    <string name="export_chat_default_title">Rosa 对话记录</string>
     <string name="export_chat_label_model">模型</string>
     <string name="export_chat_label_exported_at">导出时间</string>
     <string name="export_chat_label_user">用户</string>
@@ -891,7 +891,7 @@
 
     <!-- Diagnostic report export & multi-share -->
     <string name="diagnostics_export">导出诊断报告</string>
-    <string name="diagnostics_export_subject">MobiInfer 诊断报告</string>
+    <string name="diagnostics_export_subject">Rosa 诊断报告</string>
     <string name="diagnostics_export_chooser_title">分享诊断报告</string>
     <string name="diagnostics_copied_fallback_toast">已将脱敏诊断报告复制到剪贴板</string>
     <string name="diagnostics_export_failed_toast">导出诊断报告失败</string>
@@ -934,7 +934,7 @@
 
     <!-- One-time first-launch compatibility notice for Snapdragon 8 Gen 1 / 2 / 3 devices -->
     <string name="legacy_snapdragon_notice_title">设备兼容性提示</string>
-    <string name="legacy_snapdragon_notice_message">MobiInfer 当前支持第四代至第六代骁龙旗舰平台（骁龙 8 至尊版 / 第五代 / 第六代）。\n\n当前设备为 %1$s，可能不支持推理，并且在推理过程中可能出现闪退。</string>
+    <string name="legacy_snapdragon_notice_message">Rosa 当前支持第四代至第六代骁龙旗舰平台（骁龙 8 至尊版 / 第五代 / 第六代）。\n\n当前设备为 %1$s，可能不支持推理，并且在推理过程中可能出现闪退。</string>
     <string name="legacy_snapdragon_notice_ok">我知道了</string>
     <string name="legacy_snapdragon_device_with_model">%1$s（%2$s）</string>
     <string name="legacy_snapdragon_chip_8_gen_1">骁龙 8 Gen 1 / SM8450</string>
@@ -1220,6 +1220,6 @@
     <string name="agent_access_listener_on">通知权限已开启：应用会记下其他应用发布的通知。</string>
     <string name="agent_access_listener_off">通知权限已关闭：不会记下任何通知。</string>
     <string name="agent_access_open_notifications">打开通知权限设置</string>
-    <string name="agent_listener_label">MobiInfer 智能体通知</string>
+    <string name="agent_listener_label">Rosa 智能体通知</string>
     <string name="tool_panel_replaced">此面板已被下方的新面板取代。</string>
 </resources>

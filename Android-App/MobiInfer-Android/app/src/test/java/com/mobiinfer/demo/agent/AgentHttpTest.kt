@@ -33,7 +33,7 @@ class AgentHttpTest {
         val request = fake.requests.single()
         assertEquals("GET", request.method)
         assertEquals("text/html", request.header("Accept"))
-        assertTrue(request.header("User-Agent")!!.startsWith("MobiInfer-Agent/"))
+        assertTrue(request.header("User-Agent")!!.startsWith("Rosa-Agent/"))
     }
 
     @Test

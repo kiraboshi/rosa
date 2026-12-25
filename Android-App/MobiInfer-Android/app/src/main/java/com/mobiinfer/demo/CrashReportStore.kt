@@ -532,7 +532,7 @@ object CrashReportStore {
         val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }.format(Date(timestampMs))
-        sb.append("# MobiInfer Crash Report\n")
+        sb.append("# Rosa Crash Report\n")
         sb.append("Crash Type: ").append(crashType).append('\n')
         sb.append("Timestamp: ").append(ts).append('\n')
         sb.append("Note: User chat messages and prompts are never included.\n\n")

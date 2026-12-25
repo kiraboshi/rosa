@@ -33,16 +33,16 @@ class LocalApiForegroundServiceTest {
     @Test
     fun formatsNotificationTitleAndText() {
         assertEquals(
-            "MobiInfer Local API · http://192.0.2.10:8080/v1",
+            "Rosa Local API · http://192.0.2.10:8080/v1",
             LocalApiForegroundService.buildNotificationTitle(
-                prefix = "MobiInfer Local API",
+                prefix = "Rosa Local API",
                 endpoint = "http://192.0.2.10:8080/v1",
             ),
         )
         assertEquals(
-            "MobiInfer Local API",
+            "Rosa Local API",
             LocalApiForegroundService.buildNotificationTitle(
-                prefix = "MobiInfer Local API",
+                prefix = "Rosa Local API",
                 endpoint = "   ",
             ),
         )

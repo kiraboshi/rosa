@@ -910,7 +910,7 @@ class MainActivity : AppCompatActivity() {
         }
         chatAdapter.setOnImageErrorClick { message ->
             val clipboard = getSystemService(ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(ClipData.newPlainText("MobiInfer image error", message))
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Rosa image error", message))
             Toast.makeText(this, R.string.image_error_copied, Toast.LENGTH_SHORT).show()
         }
         chatAdapter.setOnDownloadConfirm {

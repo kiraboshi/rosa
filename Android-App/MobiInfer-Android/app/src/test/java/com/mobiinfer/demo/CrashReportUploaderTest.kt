@@ -65,7 +65,7 @@ class CrashReportUploaderTest {
         socModel = "SM8975",
         abi = "arm64-v8a",
         summary = "CRASH_NATIVE (status=6)",
-        reportText = "# MobiInfer Crash Report\nBearer leaked-key-999\nstack trace line 1",
+        reportText = "# Rosa Crash Report\nBearer leaked-key-999\nstack trace line 1",
     )
 
     @Test

@@ -2,7 +2,7 @@
 
 # 部署指南 · Deployment Guide
 
-**MobiInfer · Android — MiniCPM-V 4.7 35B-A3B on Snapdragon Hexagon NPU**
+**Rosa · Android — MiniCPM-V 4.7 35B-A3B on Snapdragon Hexagon NPU**
 
 中文 | [English](#english)
 

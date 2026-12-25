@@ -131,7 +131,7 @@ object DiagnosticReportBuilder {
         maxChars: Int = MAX_REPORT_CHARS
     ): String {
         val sb = StringBuilder(4096)
-        sb.append("# MobiInfer Diagnostic Report\n")
+        sb.append("# Rosa Diagnostic Report\n")
         sb.append("Generated: ").append(sanitizeSingleLine(snapshot.generatedAt).ifEmpty { "Unknown" }).append('\n')
         sb.append("Note: User chat messages and prompts are never included in this report.\n\n")
 

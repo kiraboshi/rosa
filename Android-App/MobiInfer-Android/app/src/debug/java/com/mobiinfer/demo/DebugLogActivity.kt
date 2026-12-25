@@ -67,7 +67,7 @@ class DebugLogActivity : AppCompatActivity() {
             return
         }
         val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("MobiInfer debug log", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Rosa debug log", text))
         Toast.makeText(this, R.string.debug_log_copied, Toast.LENGTH_SHORT).show()
     }
 

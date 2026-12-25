@@ -1,8 +1,8 @@
 <div align="center">
 
 <h1 align="center">
-  <img src="Android-App/MobiInfer-Android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="64" height="64" alt="MobiInfer App icon" />
-  MobiInfer · Android
+  <img src="Android-App/MobiInfer-Android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="64" height="64" alt="Rosa App icon" />
+  Rosa · Android
 </h1>
 
 
@@ -51,7 +51,9 @@
 
 > Run 35B-A3B class MoE models locally on a Snapdragon phone's Hexagon NPU.
 
-MobiInfer-Android brings a complete **Qualcomm Hexagon NPU backend**, enabling the full **on-device large-MoE** pipeline on Snapdragon phones (lookahead expert prefetch scheduling, DFlash2 / DSpark speculative sampling, and **Elastic Expert Cache**).
+Rosa brings a complete **Qualcomm Hexagon NPU backend**, enabling the full **on-device large-MoE** pipeline on Snapdragon phones (lookahead expert prefetch scheduling, DFlash2 / DSpark speculative sampling, and **Elastic Expert Cache**).
+
+> Rosa is the new product name (formerly MobiInfer); the repository name, app ID (`com.mobiinfer.demo`), native libraries, and APK filenames keep their MobiInfer identifiers so existing installs and download paths keep working.
 
 The repository provides both the [Android APK](https://github.com/IPADS-SAI/Mobiinfer-Android/releases) and source code (`Android-App/`); install it and run directly on your phone.
 

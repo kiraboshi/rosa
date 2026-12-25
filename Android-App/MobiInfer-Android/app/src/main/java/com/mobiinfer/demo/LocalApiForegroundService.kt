@@ -545,7 +545,7 @@ class LocalApiForegroundService : Service() {
         internal const val WAKE_LOCK_TAG = "MobiInfer:LocalApiWakeLock"
         internal const val WIFI_LOCK_TAG = "MobiInfer:LocalApiWifiLock"
         internal const val MDNS_SERVICE_TYPE = "_openai._tcp."
-        internal const val MDNS_SERVICE_NAME = "MobiInfer"
+        internal const val MDNS_SERVICE_NAME = "Rosa"
         // Safety cap for PARTIAL_WAKE_LOCK while serving under specialUse FGS
         // (renewed on every ACTION_START / rebind and always released on stop).
         internal const val WAKE_LOCK_TIMEOUT_MS = 24L * 60 * 60 * 1000L

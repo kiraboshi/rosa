@@ -165,7 +165,7 @@ class LocalApiSnippetBuilderTest {
         assertEquals("mobiinfer/qwen3.5-35b-a3b", root["model"])
 
         val provider = (root["provider"] as Map<String, Any?>)["mobiinfer"] as Map<String, Any?>
-        assertEquals("MobiInfer Local", provider["name"])
+        assertEquals("Rosa Local", provider["name"])
         assertEquals("@ai-sdk/openai-compatible", provider["npm"])
 
         val options = provider["options"] as Map<String, Any?>

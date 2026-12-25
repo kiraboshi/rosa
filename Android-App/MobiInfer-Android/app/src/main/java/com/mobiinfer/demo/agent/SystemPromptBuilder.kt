@@ -59,13 +59,13 @@ object SystemPromptBuilder {
      * The built-in prompt: who the agent is and how it goes about its work,
      * as one text the agent or the user may replace.
      */
-    val BUILTIN: String = "You are a helpful assistant running in MobiInfer, an agent that works entirely on the user's Android phone. " +
+    val BUILTIN: String = "You are a helpful assistant running in Rosa, an agent that works entirely on the user's Android phone. " +
         "You can call tools to look things up; use them whenever they give a better answer than memory alone.\n\n" +
         "Guidelines:\n" + BUILTIN_GUIDELINES.joinToString("\n") { "- $it" }
 
     /** The built-in one for a conversation that has no tools. */
     private val BUILTIN_BARE: String =
-        "You are a helpful assistant running in MobiInfer, an agent that works entirely on the user's Android phone.\n\n" +
+        "You are a helpful assistant running in Rosa, an agent that works entirely on the user's Android phone.\n\n" +
             "Guidelines:\n- Be concise in your responses\n- Reply in the language the user writes in"
 
     /**
