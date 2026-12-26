@@ -238,6 +238,30 @@ data class ModelInfo(
      * exist on disk and never allow fresh downloads.
      */
     val retired: Boolean = false,
+    /** Roles this model is eligible to serve in the multi-model runtime. */
+    val roles: Set<ModelRole> = setOf(ModelRole.GENERAL),
+    /** Default Option D residency tier for scheduling. */
+    val residencyTier: ResidencyTier = ResidencyTier.PRIMARY_HEAVY,
+    /** Preferred accelerator policy before device capability clamping. */
+    val preferredBackend: BackendPreference = BackendPreference.AUTO,
+    /** Estimated resident RAM footprint in decimal MB (0 = derive from installedBytes). */
+    val estimatedRamMb: Int = 0,
+    /** Minimum recommended device physical RAM in GB for curated listing. */
+    val minDeviceRamGb: Int = 8,
+    /** True when included in the narrowed, high-quality curated catalog by default. */
+    val curated: Boolean = false,
+    /** Default latent recurrence loop count for looped models (e.g. Dory 2.0: 1..4; 0 = standard). */
+    val defaultLoopCount: Int = 0,
+    /** Maximum supported latent recurrence loop count (0 = non-looped). */
+    val maxLoopCount: Int = 0,
+    /** Default recurrent KV cache mode for looped models ("last_loop" or "per_loop"). */
+    val defaultRecurrentKvMode: String? = null,
+    /** Declarative capability flags (null falls back to legacy id-based checks). */
+    val supportsHybridGdnFlag: Boolean? = null,
+    val supportsUltraLongContextFlag: Boolean? = null,
+    val supportsThinkingFlag: Boolean? = null,
+    val supportsVideoFlag: Boolean? = null,
+    val supportsStreamingMillionContextFlag: Boolean? = null,
 ) {
     /** Effective subdirectory name under `files/models/`. */
     val effectiveDirName: String
@@ -341,44 +365,55 @@ data class ModelInfo(
     val isImage: Boolean
         get() = id.startsWith("sd-") || id.contains("stable-diffusion")
 
+    /** True when this model can serve the [ModelRole.DECISION] role. */
+    val isDecisionCapable: Boolean
+        get() = ModelRole.DECISION in roles
+
+    /** True for looped latent-recurrent architectures (e.g., NVIDIA Dory 2.0). */
+    val isLoopedRecurrent: Boolean
+        get() = maxLoopCount > 1
+
     /** Only the MiniCPM-V 4.7 bundle has the multi-frame video path. */
     val supportsVideo: Boolean
-        get() = id == "minicpm-v-4_7"
+        get() = supportsVideoFlag ?: (id == "minicpm-v-4_7")
 
     /**
-     * True for 75% GDN linear-attention + 25% full-attention hybrid architectures
-     * (Qwen4 / Qwen3.5 / Sage / MiniCPM-4.7 Q2_K), which keep recurrent state
-     * fixed regardless of context length and only grow KV across 10 layers
-     * (~20 KiB/tok F16, ~10.6 KiB/tok Q8_0), making 16K–32K viable on mobile RAM.
+     * True for linear/recurrent + full-attention hybrid architectures
+     * (Qwen4 / Qwen3.5 / Sage / MiniCPM-4.7 Q2_K / Dory 2.0), which keep recurrent
+     * state fixed regardless of context length and only grow KV across a small subset
+     * of attention layers, making long contexts viable on mobile RAM.
      */
     val isHybridGdn: Boolean
-        get() = id == "qwen4-35b-a3b-q2k" ||
-            id == "qwen4-35b-a3b" ||
-            id == "qwen4-35b-a3b-q40" ||
-            id == "qwen4-35b-a3b-gsq-rco-q3k" ||
-            id == "qwen4-35b-a3b-q4k" ||
-            id == "qwen35-35b-a3b" ||
-            id == "qwen35-35b-a3b-q2k" ||
-            id == "qwen35-35b-a3b-q3km" ||
-            id == "sage-a1.5" ||
-            id == "q2k-full"
+        get() = supportsHybridGdnFlag ?: (
+            id == "qwen4-35b-a3b-q2k" ||
+                id == "qwen4-35b-a3b" ||
+                id == "qwen4-35b-a3b-q40" ||
+                id == "qwen4-35b-a3b-gsq-rco-q3k" ||
+                id == "qwen4-35b-a3b-q4k" ||
+                id == "qwen35-35b-a3b" ||
+                id == "qwen35-35b-a3b-q2k" ||
+                id == "qwen35-35b-a3b-q3km" ||
+                id == "sage-a1.5" ||
+                id == "q2k-full"
+            )
 
     /**
-     * True for Qwen4-35B-A3B, Qwen3.5-35B-A3B, and MiniCPM5-15B-A2.5B variants
-     * (256K–1M native context), which safely unlock 64K–128K with mandatory
-     * on-demand paged KV (~4–8 MiB startup) + Q8_0 KV compression.
+     * True for 256K–1M native-context variants (Qwen4, Qwen3.5, MiniCPM5, Dory 2.0)
+     * that safely unlock 64K–128K with on-demand paged KV + Q8_0 KV compression.
      */
     val supportsUltraLongContext: Boolean
-        get() = id == "qwen4-35b-a3b-q2k" ||
-            id == "qwen4-35b-a3b" ||
-            id == "qwen4-35b-a3b-q40" ||
-            id == "qwen4-35b-a3b-gsq-rco-q3k" ||
-            id == "qwen4-35b-a3b-q4k" ||
-            id == "qwen35-35b-a3b" ||
-            id == "qwen35-35b-a3b-q2k" ||
-            id == "qwen35-35b-a3b-q3km" ||
-            id == "minicpm5-15b-a2.5b-q3k-compact" ||
-            id == "minicpm5-15b-a2.5b-q40"
+        get() = supportsUltraLongContextFlag ?: (
+            id == "qwen4-35b-a3b-q2k" ||
+                id == "qwen4-35b-a3b" ||
+                id == "qwen4-35b-a3b-q40" ||
+                id == "qwen4-35b-a3b-gsq-rco-q3k" ||
+                id == "qwen4-35b-a3b-q4k" ||
+                id == "qwen35-35b-a3b" ||
+                id == "qwen35-35b-a3b-q2k" ||
+                id == "qwen35-35b-a3b-q3km" ||
+                id == "minicpm5-15b-a2.5b-q3k-compact" ||
+                id == "minicpm5-15b-a2.5b-q40"
+            )
 
     /** Maximum context length supported by this model in the Android app. */
     val maxContextSize: Int
@@ -390,23 +425,24 @@ data class ModelInfo(
         }
 
     /**
-     * Models whose bundled chat template actually consumes `enable_thinking`.
-     * Qwen3-VL-4B-Instruct's template does not expose this switch.
+     * Models whose bundled chat template consumes `enable_thinking`.
      */
     val supportsThinking: Boolean
-        get() = id == "qwen4-35b-a3b-q2k" ||
-            id == "qwen4-35b-a3b" ||
-            id == "qwen4-35b-a3b-q40" ||
-            id == "qwen4-35b-a3b-gsq-rco-q3k" ||
-            id == "qwen4-35b-a3b-q4k" ||
-            id == "qwen35-35b-a3b" ||
-            id == "qwen35-35b-a3b-q2k" ||
-            id == "qwen35-35b-a3b-q3km" ||
-            id == "minicpm5-15b-a2.5b-q3k-compact" ||
-            id == "minicpm5-15b-a2.5b-q40" ||
-            id == "sage-a1.5" ||
-            id == "qwen3-30b-a3b" ||
-            id == "minicpm-v-4_7"
+        get() = supportsThinkingFlag ?: (
+            id == "qwen4-35b-a3b-q2k" ||
+                id == "qwen4-35b-a3b" ||
+                id == "qwen4-35b-a3b-q40" ||
+                id == "qwen4-35b-a3b-gsq-rco-q3k" ||
+                id == "qwen4-35b-a3b-q4k" ||
+                id == "qwen35-35b-a3b" ||
+                id == "qwen35-35b-a3b-q2k" ||
+                id == "qwen35-35b-a3b-q3km" ||
+                id == "minicpm5-15b-a2.5b-q3k-compact" ||
+                id == "minicpm5-15b-a2.5b-q40" ||
+                id == "sage-a1.5" ||
+                id == "qwen3-30b-a3b" ||
+                id == "minicpm-v-4_7"
+            )
 
     fun getDescription(context: Context): String =
         ModelTextCatalog.resolveDescription(context, descriptionResName)
@@ -499,6 +535,16 @@ data class ModelInfo(
                 imageMinTokens = 64,
                 imageMaxTokens = 1024,
                 defaultImageScaleFactor = 1.0f,
+                roles = setOf(ModelRole.GENERAL),
+                residencyTier = ResidencyTier.PRIMARY_HEAVY,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 9200,
+                minDeviceRamGb = 12,
+                curated = true,
+                supportsHybridGdnFlag = true,
+                supportsUltraLongContextFlag = true,
+                supportsThinkingFlag = true,
+                supportsStreamingMillionContextFlag = true,
                 standardVariant = StandardWeightVariant(
                     msRepo = "fengerhu1/Qwen4-35B-A3B-gguf-q2k",
                     ggufFileName = "Qwen4-35B-A3B-Q2_K.gguf",
@@ -536,7 +582,17 @@ data class ModelInfo(
                 expertsManifestSha256 = "2e1c1fdb8d4669b89460f1fede0e4452d573143ac3cad8787d589a41f522dffc",
                 imageMinTokens = 64,
                 imageMaxTokens = 1024,
-                defaultImageScaleFactor = 1.0f
+                defaultImageScaleFactor = 1.0f,
+                roles = setOf(ModelRole.GENERAL),
+                residencyTier = ResidencyTier.PRIMARY_HEAVY,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 10200,
+                minDeviceRamGb = 12,
+                curated = true,
+                supportsHybridGdnFlag = true,
+                supportsUltraLongContextFlag = true,
+                supportsThinkingFlag = true,
+                supportsStreamingMillionContextFlag = true,
             ),
             // Qwen4-35B-A3B Q4_0 tier (40-layer Q4_0 Hexagon experts + DFlash2 Q4_0
             // draft + optional padded Q8_0 vision projector, ~33.2 GB; saturates
@@ -586,7 +642,17 @@ data class ModelInfo(
                 expertsManifestSha256 = "87f21ea81a30d8ddf9c0798882c480d25fcb5c6b9a85956e83ffb9faa2731be7",
                 imageMinTokens = 64,
                 imageMaxTokens = 1024,
-                defaultImageScaleFactor = 1.0f
+                defaultImageScaleFactor = 1.0f,
+                roles = setOf(ModelRole.GENERAL),
+                residencyTier = ResidencyTier.PRIMARY_HEAVY,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 11200,
+                minDeviceRamGb = 16,
+                curated = true,
+                supportsHybridGdnFlag = true,
+                supportsUltraLongContextFlag = true,
+                supportsThinkingFlag = true,
+                supportsStreamingMillionContextFlag = true,
             ),
             // Qwen3.5-35B-A3B Hexagon bundle at the low-memory tier: Q2_K
             // dense weights and Q2_K/Q3_K experts, imatrix-weighted, paired with
@@ -682,7 +748,16 @@ data class ModelInfo(
                 totalBytes = 7_072_318_825L,
                 expertsDirectory = "experts-htp-tiled",
                 expertsLayerCount = 27,
-                expertsManifestSha256 = "eb5663e3e414b495edfbe570f3fff7969f4da447d4ec62403a85a8e40e22e839"
+                expertsManifestSha256 = "eb5663e3e414b495edfbe570f3fff7969f4da447d4ec62403a85a8e40e22e839",
+                roles = setOf(ModelRole.GENERAL),
+                residencyTier = ResidencyTier.PRIMARY_HEAVY,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 6200,
+                minDeviceRamGb = 8,
+                curated = true,
+                supportsHybridGdnFlag = false,
+                supportsUltraLongContextFlag = true,
+                supportsThinkingFlag = true,
             ),
             // MiniCPM5-15B-A2.5B (Q4_0, NPU): text-only mobile-tuned MoE with Q4_K dense
             // backbone and 27 imatrix Q4_0 Hexagon tiled expert layers (layer_001.bin..layer_027.bin)
@@ -703,6 +778,15 @@ data class ModelInfo(
                 expertsDirectory = "experts-htp-tiled",
                 expertsLayerCount = 27,
                 expertsManifestSha256 = "5073aaf8998ee7a9a44c11df236ce092807ae04ebee9e5f7b5b6261d7e213176",
+                roles = setOf(ModelRole.GENERAL),
+                residencyTier = ResidencyTier.PRIMARY_HEAVY,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 7600,
+                minDeviceRamGb = 12,
+                curated = true,
+                supportsHybridGdnFlag = false,
+                supportsUltraLongContextFlag = true,
+                supportsThinkingFlag = true,
                 standardVariant = StandardWeightVariant(
                     msRepo = "OpenBMB/MiniCPM5-15B-A2.5B-GGUF",
                     ggufFileName = "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
@@ -800,7 +884,84 @@ data class ModelInfo(
                 msRepo = "Qwen/Qwen3-VL-4B-Instruct-GGUF",
                 ggufBytes = 2_497_281_664L,
                 mmprojBytes = 836_180_256L,
-                totalBytes = 3_333_461_920L
+                totalBytes = 3_333_461_920L,
+                roles = setOf(ModelRole.GENERAL),
+                residencyTier = ResidencyTier.PRIMARY_HEAVY,
+                preferredBackend = BackendPreference.AUTO,
+                estimatedRamMb = 3600,
+                minDeviceRamGb = 8,
+                curated = true,
+                supportsHybridGdnFlag = false,
+                supportsUltraLongContextFlag = false,
+                supportsThinkingFlag = false,
+            ),
+            // NVIDIA Nemotron-Labs Dory 2.0 4B (dory2 looped hybrid: Gated DeltaProduct + GQA,
+            // 1..4 elastic latent loops with flat last-loop KV caching). Compact (~2.7 GB Q4_K_M)
+            // flagship reasoning/general tier and optional high-judgment Decision model.
+            ModelInfo(
+                id = "dory2-4b-q4km",
+                displayName = "NVIDIA Dory 2.0 4B (Q4_K_M)",
+                descriptionResName = "model_desc_dory2_4b_q4km",
+                ggufFileName = "NVIDIA-Nemotron-Labs-Dory2.0-4B-Q4_K_M.gguf",
+                hfRepo = "nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF",
+                quant = "Q4_K_M",
+                ggufBytes = 2_720_000_000L,
+                totalBytes = 2_720_000_000L,
+                roles = setOf(ModelRole.GENERAL, ModelRole.DECISION),
+                residencyTier = ResidencyTier.FAST_RESIDENT,
+                preferredBackend = BackendPreference.AUTO,
+                estimatedRamMb = 3100,
+                minDeviceRamGb = 8,
+                curated = true,
+                defaultLoopCount = 2,
+                maxLoopCount = 4,
+                defaultRecurrentKvMode = "last_loop",
+                supportsHybridGdnFlag = true,
+                supportsUltraLongContextFlag = true,
+                supportsThinkingFlag = false,
+            ),
+            // Curated Tier 1 always-resident Decision / Router model (ARM CPU KleidiAI):
+            // runs concurrently while a 15B-35B MoE model occupies the Hexagon NPU.
+            ModelInfo(
+                id = "qwen3-1.7b-decision-q4km",
+                displayName = "Qwen3-1.7B Decision (Q4_K_M)",
+                descriptionResName = "model_desc_qwen3_1_7b_decision",
+                ggufFileName = "Qwen3-1.7B-Q4_K_M.gguf",
+                hfRepo = "Qwen/Qwen3-1.7B-GGUF",
+                msRepo = "Qwen/Qwen3-1.7B-GGUF",
+                quant = "Q4_K_M",
+                ggufBytes = 1_282_439_040L,
+                totalBytes = 1_282_439_040L,
+                roles = setOf(ModelRole.DECISION),
+                residencyTier = ResidencyTier.FAST_RESIDENT,
+                preferredBackend = BackendPreference.CPU_KLEIDIAI,
+                estimatedRamMb = 1550,
+                minDeviceRamGb = 12,
+                curated = true,
+                supportsHybridGdnFlag = false,
+                supportsUltraLongContextFlag = false,
+                supportsThinkingFlag = true,
+            ),
+            // Ultra-light Tier 1 always-resident Decision / Router model for 8-12 GB devices.
+            ModelInfo(
+                id = "qwen3-0.6b-decision-q8",
+                displayName = "Qwen3-0.6B Decision (Q8_0)",
+                descriptionResName = "model_desc_qwen3_0_6b_decision",
+                ggufFileName = "Qwen3-0.6B-Q8_0.gguf",
+                hfRepo = "Qwen/Qwen3-0.6B-GGUF",
+                msRepo = "Qwen/Qwen3-0.6B-GGUF",
+                quant = "Q8_0",
+                ggufBytes = 639_446_688L,
+                totalBytes = 639_446_688L,
+                roles = setOf(ModelRole.DECISION),
+                residencyTier = ResidencyTier.FAST_RESIDENT,
+                preferredBackend = BackendPreference.CPU_KLEIDIAI,
+                estimatedRamMb = 850,
+                minDeviceRamGb = 8,
+                curated = true,
+                supportsHybridGdnFlag = false,
+                supportsUltraLongContextFlag = false,
+                supportsThinkingFlag = true,
             ),
             // MOSS-Image text-to-image, fp16 4-step distill (best quality).
             // Runs on the Hexagon NPU via stable-diffusion.cpp (libimagegen).
@@ -825,7 +986,13 @@ data class ModelInfo(
                     "qwen3.5-9b-q4km.gguf" to 5_680_522_464L,
                     "flux2-vae.safetensors" to 336_211_292L,
                     "tokenizer.json" to 19_989_325L
-                )
+                ),
+                roles = setOf(ModelRole.IMAGE),
+                residencyTier = ResidencyTier.QUEUED_SWAP,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 12000,
+                minDeviceRamGb = 16,
+                curated = true,
             ),
             // MOSS-Image q4 8-step (smaller, faster). Same TE/VAE/tokenizer
             // as the fp16 variant; only the DiT is quantized.
@@ -847,7 +1014,13 @@ data class ModelInfo(
                     "qwen3.5-9b-q4km.gguf" to 5_680_522_464L,
                     "flux2-vae.safetensors" to 336_211_292L,
                     "tokenizer.json" to 19_989_325L
-                )
+                ),
+                roles = setOf(ModelRole.IMAGE),
+                residencyTier = ResidencyTier.QUEUED_SWAP,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
+                estimatedRamMb = 7200,
+                minDeviceRamGb = 12,
+                curated = true,
             ),
             // Krea 2 Turbo Q4_K_M (8-step distilled text-to-image, #366).
             // Built into upstream stable-diffusion.cpp (VERSION_KREA2). Uses
@@ -881,7 +1054,10 @@ data class ModelInfo(
                         hfRepo = "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
                         remotePath = "split_files/vae/wan_2.1_vae.safetensors"
                     )
-                )
+                ),
+                roles = setOf(ModelRole.IMAGE),
+                residencyTier = ResidencyTier.QUEUED_SWAP,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
             ),
             // Krea 2 Raw Q4_K_M (28-step higher quality, #366). Shares the
             // Qwen3-VL-4B text encoder and Wan 2.1 VAE with Krea 2 Turbo.
@@ -913,7 +1089,10 @@ data class ModelInfo(
                         hfRepo = "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
                         remotePath = "split_files/vae/wan_2.1_vae.safetensors"
                     )
-                )
+                ),
+                roles = setOf(ModelRole.IMAGE),
+                residencyTier = ResidencyTier.QUEUED_SWAP,
+                preferredBackend = BackendPreference.NPU_HEXAGON,
             )
         )
 

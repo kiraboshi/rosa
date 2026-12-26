@@ -28,6 +28,9 @@ enum class ModelDescriptionKey(val resName: String) {
     SAGE_A1_5("model_desc_sage_a1_5"),
     QWEN3_30B("model_desc_qwen3_30b"),
     QWEN3VL_4B("model_desc_qwen3vl_4b"),
+    DORY2_4B_Q4KM("model_desc_dory2_4b_q4km"),
+    QWEN3_1_7B_DECISION("model_desc_qwen3_1_7b_decision"),
+    QWEN3_0_6B_DECISION("model_desc_qwen3_0_6b_decision"),
     MOSS_FP16("model_desc_moss_fp16"),
     MOSS_Q4("model_desc_moss_q4"),
     KREA2_TURBO_Q4("model_desc_krea2_turbo_q4"),
@@ -83,6 +86,9 @@ object ModelTextCatalog {
         ModelDescriptionKey.SAGE_A1_5 -> R.string.model_desc_sage_a1_5
         ModelDescriptionKey.QWEN3_30B -> R.string.model_desc_qwen3_30b
         ModelDescriptionKey.QWEN3VL_4B -> R.string.model_desc_qwen3vl_4b
+        ModelDescriptionKey.DORY2_4B_Q4KM -> R.string.model_desc_dory2_4b_q4km
+        ModelDescriptionKey.QWEN3_1_7B_DECISION -> R.string.model_desc_qwen3_1_7b_decision
+        ModelDescriptionKey.QWEN3_0_6B_DECISION -> R.string.model_desc_qwen3_0_6b_decision
         ModelDescriptionKey.MOSS_FP16 -> R.string.model_desc_moss_fp16
         ModelDescriptionKey.MOSS_Q4 -> R.string.model_desc_moss_q4
         ModelDescriptionKey.KREA2_TURBO_Q4 -> R.string.model_desc_krea2_turbo_q4

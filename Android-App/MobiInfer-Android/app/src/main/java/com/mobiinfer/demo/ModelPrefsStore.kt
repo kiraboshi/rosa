@@ -23,6 +23,10 @@ object ModelPrefsStore {
     const val PREFS_NAME = "model_prefs"
 
     const val KEY_SELECTED_MODEL = "selected_model_id"
+    const val KEY_ROLE_MODEL_PREFIX = "selected_role_model_"
+    const val KEY_CURATED_CATALOG_ONLY = "curated_catalog_only"
+    const val KEY_DECISION_RESIDENT_ENABLED = "decision_resident_enabled"
+    const val KEY_DORY2_NUM_LOOPS = "dory2_num_loops"
     // Tracks the built-in default that has already been force-applied so a
     // changed DEFAULT_MODEL rolls the stored selection forward exactly once,
     // instead of on every launch (which would clobber a user's manual choice).
@@ -740,6 +744,105 @@ object ModelPrefsStore {
             .putString(KEY_SELECTED_MODEL, modelId)
             .putString(KEY_DEFAULT_MODEL_APPLIED, modelId)
             .apply()
+    }
+
+    /** True when Model Manager narrows the catalog to the curated high-quality lineup (default ON). */
+    fun isCuratedCatalogOnly(context: Context): Boolean = isCuratedCatalogOnly(prefs(context))
+
+    internal fun isCuratedCatalogOnly(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_CURATED_CATALOG_ONLY, true)
+
+    fun setCuratedCatalogOnly(context: Context, curatedOnly: Boolean) =
+        setCuratedCatalogOnly(prefs(context), curatedOnly)
+
+    internal fun setCuratedCatalogOnly(preferences: SharedPreferences, curatedOnly: Boolean) {
+        preferences.edit().putBoolean(KEY_CURATED_CATALOG_ONLY, curatedOnly).apply()
+    }
+
+    /** True when the Tier 1 local Decision model may stay resident alongside the General model. */
+    fun isDecisionResidentEnabled(context: Context): Boolean = isDecisionResidentEnabled(prefs(context))
+
+    internal fun isDecisionResidentEnabled(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_DECISION_RESIDENT_ENABLED, true)
+
+    fun setDecisionResidentEnabled(context: Context, enabled: Boolean) =
+        setDecisionResidentEnabled(prefs(context), enabled)
+
+    internal fun setDecisionResidentEnabled(preferences: SharedPreferences, enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_DECISION_RESIDENT_ENABLED, enabled).apply()
+    }
+
+    /** Configured latent recurrence loop count for NVIDIA Dory 2.0 4B (`1..4`, default `2`). */
+    fun getDory2NumLoops(context: Context): Int = getDory2NumLoops(prefs(context))
+
+    internal fun getDory2NumLoops(preferences: SharedPreferences): Int =
+        preferences.getInt(KEY_DORY2_NUM_LOOPS, 2).coerceIn(1, 4)
+
+    fun setDory2NumLoops(context: Context, loops: Int) = setDory2NumLoops(prefs(context), loops)
+
+    internal fun setDory2NumLoops(preferences: SharedPreferences, loops: Int) {
+        val clamped = loops.coerceIn(1, 4)
+        val current = getDory2NumLoops(preferences)
+        val editor = preferences.edit().putInt(KEY_DORY2_NUM_LOOPS, clamped)
+        if (clamped != current) editor.putBoolean(KEY_RUNTIME_RELOAD, true)
+        editor.apply()
+    }
+
+    fun roleModelPrefKey(role: ModelRole): String =
+        if (role == ModelRole.GENERAL) KEY_SELECTED_MODEL else "$KEY_ROLE_MODEL_PREFIX${role.prefSuffix}"
+
+    /**
+     * Resolves the selected model bound to [role]. [ModelRole.GENERAL] shares
+     * [KEY_SELECTED_MODEL] for 100% backwards compatibility with existing installs.
+     */
+    fun getSelectedModelForRole(
+        context: Context,
+        role: ModelRole,
+        activeBackend: RuntimeBackend,
+        deviceRamGb: Int = 16,
+        lowVmem: Boolean = false,
+    ): ModelInfo? {
+        if (role == ModelRole.GENERAL) return getSelectedModel(context, activeBackend)
+        return getSelectedModelForRole(
+            preferences = prefs(context),
+            role = role,
+            activeBackend = activeBackend,
+            deviceRamGb = deviceRamGb,
+            lowVmem = lowVmem,
+        ) { model -> ModelStorage.hasAnyLocalFiles(context, model) }
+    }
+
+    internal fun getSelectedModelForRole(
+        preferences: SharedPreferences,
+        role: ModelRole,
+        activeBackend: RuntimeBackend,
+        deviceRamGb: Int = 16,
+        lowVmem: Boolean = false,
+        hasLocalFilesCheck: (ModelInfo) -> Boolean = { false },
+    ): ModelInfo? {
+        if (role == ModelRole.GENERAL) {
+            return getSelectedModel(preferences, activeBackend, hasLocalFilesCheck)
+        }
+        val key = roleModelPrefKey(role)
+        val storedId = preferences.getString(key, null)
+        if (!storedId.isNullOrBlank()) {
+            val resolved = ModelInfo.findModelFor(storedId, activeBackend, includeRetired = true)
+            if (resolved != null && role in resolved.roles && (!resolved.retired || hasLocalFilesCheck(resolved))) {
+                return resolved
+            }
+        }
+        return ModelCatalog.defaultModelForRole(role, activeBackend, deviceRamGb, lowVmem)
+    }
+
+    fun setSelectedModelForRole(context: Context, role: ModelRole, modelId: String) =
+        setSelectedModelForRole(prefs(context), role, modelId)
+
+    internal fun setSelectedModelForRole(preferences: SharedPreferences, role: ModelRole, modelId: String) {
+        if (role == ModelRole.GENERAL) {
+            setSelectedModel(preferences, modelId)
+        } else {
+            preferences.edit().putString(roleModelPrefKey(role), modelId).apply()
+        }
     }
 
     fun applyDefaultModelIfNeeded(
