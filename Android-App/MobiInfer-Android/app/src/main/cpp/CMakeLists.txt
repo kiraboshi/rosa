@@ -82,6 +82,7 @@ endif()
 add_library(${CMAKE_PROJECT_NAME} SHARED
         dense_slot_runtime.cpp
         llama_jni.cpp
+        neuron_jni.cpp
         moe_kvsnap.cpp
         moe_runtime.cpp
         moe_sd_provider.cpp

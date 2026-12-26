@@ -38,6 +38,7 @@
 #include "moe_runtime.h"
 #include "dense_slot_runtime.h"
 #include "local_api_telemetry.h"
+#include "neuron_capture.h"
 #include "moe_kvsnap.h"
 #include "moe_pressure_bridge.h"
 #include "src/llama-kv-snapshot-store.h"
@@ -479,6 +480,12 @@ static std::string                        g_residual_proj_path;
 static float                              g_residual_proj_scale = 0.0f;
 
 static llama_model                      * g_model;
+
+// Called only on LlamaEngine's serialized dispatcher while the direct model
+// is idle. Server-owned streamed expert models do not populate g_model.
+llama_model * mobiinfer::neuron_lab_model() {
+    return g_model;
+}
 static llama_context                    * g_context;
 static bool                               g_moe = false;
 static std::mutex                         g_moe_runtime_mtx;
@@ -1987,6 +1994,7 @@ static llama_context *init_context(llama_model *model, const int n_ctx = DEFAULT
         pressure.set_kv_paged(false);
         pressure.set_kv_streaming_pinned(false);
     } else {
+        mobiinfer::attach_neuron_capture(context);
         pressure.apply_kv_offload_dir(context);
         const bool streaming_upfront = kv_paged.enabled && !low_vmem &&
             effective_n_ctx > kUltraLongStreamingCtxThreshold;

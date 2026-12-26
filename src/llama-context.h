@@ -277,6 +277,8 @@ struct llama_context {
 
     ~llama_context();
 
+    std::shared_ptr<llama_graph_observer> graph_observer;
+
     // reserve a new backend scheduler (if needed)
     // for example, when:
     //   - changing loras

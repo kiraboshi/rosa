@@ -118,6 +118,11 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private val modelFolder = modelCard.row(R.string.engine_row_folder, wraps = true)
     private val modelContext = modelCard.row(R.string.engine_row_context, wraps = true)
 
+    private val neuronCard = card(R.string.neuron_title)
+    private val neurons = NeuronPanel(neuronCard) { task ->
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { task() }
+    }
+
     private val kvCard = card(R.string.engine_card_kv)
     private val kvInUse = kvCard.row(R.string.engine_row_in_use)
     private val kvOffload = kvCard.row(R.string.engine_row_offload)
@@ -297,6 +302,8 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
         scroll.isVisible = cards.isVisible
         emptyView.isVisible = !cards.isVisible
         modelCard.isVisible = hasModel
+        neuronCard.isVisible = hasModel
+        neurons.refresh(hasModel, telemetry?.engine)
         kvCard.isVisible = hasModel
         expertsCard.isVisible = hasModel
         memoryCard.isVisible = hasModel
@@ -506,6 +513,7 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
     }
 
     override fun onDetachedFromWindow() {
+        neurons.refresh(false)
         scope.cancel()
         super.onDetachedFromWindow()
     }
