@@ -456,6 +456,81 @@
                             android:layout_marginHorizontal="16dp"
                             android:background="@color/settings_divider" />
 
+                        <LinearLayout
+                            android:id="@+id/row_dory_loops"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="16dp"
+                            android:paddingTop="14dp"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:labelFor="@id/dory_loop_choices"
+                                android:text="@string/dory_loop_title"
+                                android:textColor="@color/settings_text_primary"
+                                android:textSize="14.5sp" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:text="@string/dory_loop_hint"
+                                android:textColor="@color/settings_text_secondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButtonToggleGroup
+                                android:id="@+id/dory_loop_choices"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:layout_marginBottom="10dp"
+                                app:selectionRequired="true"
+                                app:singleSelection="true">
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/dory_loop_1"
+                                        style="@style/Widget.Material3.Button.OutlinedButton"
+                                        android:layout_width="0dp"
+                                        android:layout_height="48dp"
+                                        android:layout_weight="1"
+                                        android:paddingHorizontal="0dp"
+                                        android:text="1" />
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/dory_loop_2"
+                                        style="@style/Widget.Material3.Button.OutlinedButton"
+                                        android:layout_width="0dp"
+                                        android:layout_height="48dp"
+                                        android:layout_weight="1"
+                                        android:paddingHorizontal="0dp"
+                                        android:text="2" />
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/dory_loop_3"
+                                        style="@style/Widget.Material3.Button.OutlinedButton"
+                                        android:layout_width="0dp"
+                                        android:layout_height="48dp"
+                                        android:layout_weight="1"
+                                        android:paddingHorizontal="0dp"
+                                        android:text="3" />
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/dory_loop_4"
+                                        style="@style/Widget.Material3.Button.OutlinedButton"
+                                        android:layout_width="0dp"
+                                        android:layout_height="48dp"
+                                        android:layout_weight="1"
+                                        android:paddingHorizontal="0dp"
+                                        android:text="4" />
+                            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:background="@color/settings_divider" />
+                        </LinearLayout>
+
                         <!-- Row 2.2: Sampling Temperature -->
                         <LinearLayout
                             android:id="@+id/card_sampling_temperature"

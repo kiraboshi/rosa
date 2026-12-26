@@ -343,6 +343,8 @@
     <string name="dma_pacing_description">在 Hexagon NPU 推理期間動態調節 DMA 搬運速率以降低介面滑動卡頓。開啟後前景立即生效，對生成速度影響極小；關閉時僅在應用程式切到背景或分割畫面時限流，前景保持極速。預設關閉。</string>
     <string name="dma_pacing_enabled_toast">已開啟流暢防掉幀模式（前景立即生效）</string>
     <string name="dma_pacing_disabled_toast">已切換為前景極速模式</string>
+    <string name="dory_loop_title">Dory 迴圈次數</string>
+    <string name="dory_loop_hint">迴圈次數越多，Dory 處理每個詞元的時間越長，回覆也越慢。重新載入模型後生效。</string>
     <string name="context_size_title">上下文長度</string>
     <string name="context_size_description">單次請求的上下文包含提示詞、歷史、圖片和回覆。預設 16K，最大值取決於模型、晶片與裝置記憶體。較長的上下文會佔用更多記憶體，記憶體不足時可能無法載入模型。修改後將在下次載入模型時生效。</string>
     <string name="context_size_value">%1$d tokens</string>
