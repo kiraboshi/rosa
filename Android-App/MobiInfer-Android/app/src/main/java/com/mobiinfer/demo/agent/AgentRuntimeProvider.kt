@@ -766,18 +766,20 @@ object AgentRuntimeProvider {
             }.also { orchestratorInstance = it }
         }
 
+    internal fun installedDecisionModel(app: Context): com.mobiinfer.demo.ModelInfo? {
+        if (!ModelPrefsStore.isDecisionResidentEnabled(app)) return null
+        return ModelPrefsStore.getSelectedModelForRole(
+            context = app,
+            role = com.mobiinfer.demo.ModelRole.DECISION,
+            activeBackend = LlamaEngine.getActiveBackend(),
+        )?.takeIf { LlamaEngine.modelsExist(app, it) }
+    }
+
     private suspend fun ensureDecisionModelResident(
         app: Context,
         orchestrator: com.mobiinfer.demo.ModelOrchestrator,
     ): Boolean {
-        if (!ModelPrefsStore.isDecisionResidentEnabled(app)) return false
-        val backend = LlamaEngine.getActiveBackend()
-        val model = ModelPrefsStore.getSelectedModelForRole(
-            context = app,
-            role = com.mobiinfer.demo.ModelRole.DECISION,
-            activeBackend = backend,
-        ) ?: return false
-        if (!LlamaEngine.modelsExist(app, model)) return false
+        val model = installedDecisionModel(app) ?: return false
         val path = LlamaEngine.modelPath(app, model)
         return orchestrator.ensureResident(
             role = com.mobiinfer.demo.ModelRole.DECISION,

@@ -107,6 +107,33 @@ class ModelOrchestratorTest {
     }
 
     @Test
+    fun lazyDecisionMustFitTheBudgetReservedBeforePrimaryLoad() = runBlocking {
+        val driver = FakeSlotDriver()
+        val orch = ModelOrchestrator(driver, { DeviceTierProfile(RuntimeBackend.NPU_HEXAGON, 16) },
+            ioDispatcher = Dispatchers.Unconfined)
+        try {
+            val small = requireNotNull(ModelInfo.findModelFor("qwen3-1.7b-decision-q4km", RuntimeBackend.NPU_HEXAGON))
+            val large = requireNotNull(ModelInfo.findModelFor("dory2-4b-q4km", RuntimeBackend.NPU_HEXAGON))
+            orch.preparePrimaryBudget(10200, null)
+            assertNull(orch.ensureResident(ModelRole.DECISION, small, "small"))
+            orch.preparePrimaryBudget(10200, small)
+            assertEquals(1550, driver.reservedHistory.last())
+            assertTrue(driver.opened.isEmpty())
+            val slot = requireNotNull(orch.ensureResident(ModelRole.DECISION, small, "small"))
+            assertNull(orch.ensureResident(ModelRole.DECISION, large, "large"))
+            assertEquals(slot, orch.residentSlot(ModelRole.DECISION))
+            orch.preparePrimaryBudget(4000, small)
+            assertEquals(listOf(slot.handle), driver.closed.toList())
+            assertEquals(0, driver.reservedHistory.last())
+            assertNull(orch.ensureResident(ModelRole.DECISION, small, "small"))
+            orch.preparePrimaryBudget(null, null)
+            assertNotNull(orch.ensureResident(ModelRole.DECISION, large, "large"))
+        } finally {
+            orch.shutdown()
+        }
+    }
+
+    @Test
     fun tier1DecisionSlotResidesOnCpuDeductsBudgetAndReplacesCleanly() = runBlocking {
         val driver = FakeSlotDriver()
         val orch = ModelOrchestrator(

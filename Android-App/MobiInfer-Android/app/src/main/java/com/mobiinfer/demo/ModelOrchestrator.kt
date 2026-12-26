@@ -110,6 +110,28 @@ class ModelOrchestrator(
 
     private val residentLock = Mutex()
     private val residentSlots = ConcurrentHashMap<ModelRole, ResidentSlotInfo>()
+    private var primaryReserveMb: Int? = null
+
+    /** Pin the reserve before native MoE initialization. A running primary cannot be resized. */
+    internal suspend fun preparePrimaryBudget(budgetMb: Int?, decision: ModelInfo?) = residentLock.withLock {
+        primaryReserveMb = budgetMb?.let { budget ->
+            val available = (budget - ModelPrefsStore.MIN_MEMORY_BUDGET_MB).coerceAtLeast(0)
+            val current = residentSlots.values.sumOf { it.reservedRamMb }
+            val planned = current - (residentSlots[ModelRole.DECISION]?.reservedRamMb ?: 0) +
+                (decision?.let { ModelCatalog.estimatedFootprintMb(it) } ?: 0)
+            if (current > available) {
+                // The budget was reduced between loads. Release the optional slot first.
+                residentSlots[ModelRole.DECISION]?.let { slot ->
+                    check(withContext(ioDispatcher) { driver.closeAuxSlot(slot.handle) })
+                    residentSlots.remove(ModelRole.DECISION)
+                }
+            }
+            val retained = residentSlots.values.sumOf { it.reservedRamMb }
+            check(retained <= available) { "Resident slots exceed the primary memory budget" }
+            maxOf(retained, planned.takeIf { it <= available } ?: 0)
+        }
+        syncCoResidentReserveLocked()
+    }
 
     private val swapQueueLock = Any()
     private val swapQueue = PriorityQueue<QueuedSwapWork>()
@@ -164,6 +186,11 @@ class ModelOrchestrator(
             return@withLock existing
         }
 
+        // A newly installed or larger decision model must wait for the next primary load.
+        val footprint = ModelCatalog.estimatedFootprintMb(model)
+        val required = residentSlots.values.sumOf { it.reservedRamMb } - (existing?.reservedRamMb ?: 0) + footprint
+        if (required > (primaryReserveMb ?: Int.MAX_VALUE)) return@withLock null
+
         // Release any superseded model bound to the same role before loading the replacement.
         if (existing != null) {
             residentSlots.remove(role)
@@ -198,7 +225,7 @@ class ModelOrchestrator(
             model = model,
             handle = handle,
             backend = execBackend,
-            reservedRamMb = ModelCatalog.estimatedFootprintMb(model),
+            reservedRamMb = footprint,
             loopCount = desiredLoopCount,
         )
         residentSlots[role] = info
@@ -356,7 +383,7 @@ class ModelOrchestrator(
     }
 
     private fun syncCoResidentReserveLocked() {
-        val reserved = residentSlots.values.sumOf { it.reservedRamMb }
+        val reserved = primaryReserveMb ?: residentSlots.values.sumOf { it.reservedRamMb }
         driver.setPrimaryCoResidentReservedMb(reserved)
     }
 

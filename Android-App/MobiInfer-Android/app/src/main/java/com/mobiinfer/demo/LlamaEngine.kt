@@ -8,6 +8,7 @@ import androidx.annotation.Keep
 import com.mobiinfer.demo.agent.ChatCompletionSource
 import com.mobiinfer.demo.imagegen.SystemPrompts
 import com.mobiinfer.demo.monitor.CallLog
+import com.mobiinfer.demo.agent.AgentRuntimeProvider
 import com.mobiinfer.demo.monitor.DecodeMeter
 import com.mobiinfer.demo.monitor.ModelRef
 import com.mobiinfer.demo.monitor.MoeWindowStats
@@ -2452,6 +2453,10 @@ class LlamaEngine private constructor(
                     if (modelInfo.isLoopedRecurrent) ModelPrefsStore.getDory2NumLoops(context) else 0
                 )
                 syncResidualProjectionForModelLocked(modelInfo)
+                AgentRuntimeProvider.orchestrator(context).preparePrimaryBudget(
+                    budgetMb = effectiveBudgetMb.takeIf { expertsPath != null },
+                    decision = if (expertsPath != null) AgentRuntimeProvider.installedDecisionModel(context) else null,
+                )
                 withNativeTimeout("load model", LOAD_TIMEOUT_SECONDS) {
                     load(pathToModel, expertsPath, effectiveBudgetMb, requestedContextSize)
                 }.let {
