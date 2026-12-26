@@ -53,6 +53,7 @@ TEXT_MODEL_MAP: dict[str, str] = {
     "DistilBertForMaskedLM": "bert",
     "DistilBertForSequenceClassification": "bert",
     "DistilBertModel": "bert",
+    "Dory2ForCausalLM": "dory2",
     "Dots1ForCausalLM": "dots1",
     "DotsOCRForCausalLM": "qwen",
     "DreamModel": "dream",

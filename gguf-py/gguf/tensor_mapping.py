@@ -7,6 +7,16 @@ from .constants import MODEL_ARCH, MODEL_TENSOR, MODEL_TENSORS, TENSOR_NAMES
 
 class TensorNameMap:
     mappings_cfg: dict[MODEL_TENSOR, tuple[str, ...]] = {
+        MODEL_TENSOR.LOOP_COND_UP: ("model.loop_conditioner.mlp.0",),  # dory2
+        MODEL_TENSOR.LOOP_COND_DOWN: ("model.loop_conditioner.mlp.2",),  # dory2
+        MODEL_TENSOR.LOOP_ENTRY_NORM: ("model.loop_seam.entry_norm",),  # dory2
+        MODEL_TENSOR.LOOP_ENTRY_GAMMA: ("model.loop_seam.entry_gamma",),  # dory2
+        MODEL_TENSOR.LOOP_ENTRY_BETA: ("model.loop_seam.entry_beta",),  # dory2
+        MODEL_TENSOR.LOOP_EXIT_GATE: ("model.loop_seam.exit_gate",),  # dory2
+        MODEL_TENSOR.LOOP_INPUT_MIX: ("model.loop_seam.input_mix",),  # dory2
+        MODEL_TENSOR.STATE_UPDATE: ("model.state_update.proj",),  # dory2
+        MODEL_TENSOR.STATE_ALPHA: ("model.state_update.base_alpha_raw",),  # dory2
+
         # Token embeddings
         MODEL_TENSOR.TOKEN_EMBD: (
             "gpt_neox.embed_in",                         # gptneox
@@ -174,6 +184,13 @@ class TensorNameMap:
     }
 
     block_mappings_cfg: dict[MODEL_TENSOR, tuple[str, ...]] = {
+        MODEL_TENSOR.LOOP_GAMMA: ("model.layers.{bid}.loop_conditioning.gamma_head",),  # dory2
+        MODEL_TENSOR.LOOP_BETA: ("model.layers.{bid}.loop_conditioning.beta_head",),  # dory2
+        MODEL_TENSOR.LOOP_GATE: ("model.layers.{bid}.loop_conditioning.gate_head",),  # dory2
+        MODEL_TENSOR.LOOP_ADAPTER_GATE: ("model.layers.{bid}.loop_conditioning.adapter_gate",),  # dory2
+        MODEL_TENSOR.LOOP_ADAPTER_UP: ("model.layers.{bid}.loop_conditioning.up_proj",),  # dory2
+        MODEL_TENSOR.LOOP_ADAPTER_DOWN: ("model.layers.{bid}.loop_conditioning.down_proj",),  # dory2
+
         # Attention norm
         MODEL_TENSOR.ATTN_NORM: (
             "gpt_neox.layers.{bid}.input_layernorm",                # gptneox
@@ -246,6 +263,7 @@ class TensorNameMap:
 
         # Attention query
         MODEL_TENSOR.ATTN_Q: (
+            "model.layers.{bid}.mixer.q_proj",                           # dory2
             "model.layers.{bid}.self_attn.q_proj",                       # llama-hf nemotron olmoe olmo2 phimoe
             "layers.{bid}.self_attn.q_proj",                             # embeddinggemma
             "model.layers.{bid}.self_attn.q_proj_no_perm",               # llama-custom
@@ -266,6 +284,7 @@ class TensorNameMap:
 
         # Attention key
         MODEL_TENSOR.ATTN_K: (
+            "model.layers.{bid}.mixer.k_proj",                         # dory2
             "model.layers.{bid}.self_attn.k_proj",                     # llama-hf nemotron olmoe olmo2 phimoe
             "layers.{bid}.self_attn.k_proj",                           # embeddinggemma
             "model.layers.{bid}.self_attn.k_proj_no_perm",             # llama-custom
@@ -287,6 +306,7 @@ class TensorNameMap:
 
         # Attention value
         MODEL_TENSOR.ATTN_V: (
+            "model.layers.{bid}.mixer.v_proj",                           # dory2
             "model.layers.{bid}.self_attn.v_proj",                       # llama-hf nemotron olmoe olmo2 phimoe
             "layers.{bid}.self_attn.v_proj",                             # embeddinggemma
             "layers.{bid}.attention.wv",                                 # llama-pth
@@ -307,6 +327,7 @@ class TensorNameMap:
 
         # Attention output
         MODEL_TENSOR.ATTN_OUT: (
+            "model.layers.{bid}.mixer.o_proj",                              # dory2
             "gpt_neox.layers.{bid}.attention.dense",                        # gptneox
             "transformer.h.{bid}.attn.c_proj",                              # gpt2 refact qwen jais
             "transformer.blocks.{bid}.attn.out_proj",                       # mpt
@@ -375,6 +396,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.ATTN_GATE: (
+            "model.layers.{bid}.mixer.z_proj",        # dory2
             "model.layers.{bid}.self_attn.gate_proj", # afmoe
             "model.layers.{bid}.linear_attn.in_proj_z",  # qwen3.5
             "model.layers.{bid}.self_attn.g_proj",    # step3.5 head-wise attention gate
@@ -476,6 +498,7 @@ class TensorNameMap:
 
         # Feed-forward up
         MODEL_TENSOR.FFN_UP: (
+            "model.layers.{bid}.mixer.up_proj",                       # dory2
             "gpt_neox.layers.{bid}.mlp.dense_h_to_4h",                # gptneox
             "transformer.h.{bid}.mlp.c_fc",                           # gpt2 jais
             "transformer.blocks.{bid}.ffn.up_proj",                   # mpt
@@ -611,6 +634,7 @@ class TensorNameMap:
 
         # Feed-forward down
         MODEL_TENSOR.FFN_DOWN: (
+            "model.layers.{bid}.mixer.down_proj",                     # dory2
             "gpt_neox.layers.{bid}.mlp.dense_4h_to_h",                # gptneox
             "transformer.h.{bid}.mlp.c_proj",                         # gpt2 refact qwen jais
             "transformer.blocks.{bid}.ffn.down_proj",                 # mpt
@@ -802,6 +826,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.SSM_CONV1D: (
+            "model.layers.{bid}.mixer.conv1d",         # dory2
             "model.layers.{bid}.conv1d",               # mamba-hf
             "backbone.layers.{bid}.mixer.conv1d",      # mamba
             "model.layers.{bid}.mamba.conv1d",         # jamba falcon-h1 granite-hybrid
@@ -817,6 +842,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.SSM_DT: (
+            "model.layers.{bid}.mixer.dt_bias",         # dory2
             "model.layers.{bid}.dt_proj",               # mamba-hf
             "backbone.layers.{bid}.mixer.dt_proj",      # mamba
             "model.layers.{bid}.mamba.dt_proj",         # jamba falcon-h1 granite-hybrid
@@ -832,6 +858,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.SSM_A: (
+            "model.layers.{bid}.mixer.A_log",         # dory2
             "model.layers.{bid}.A_log",               # mamba-hf
             "backbone.layers.{bid}.mixer.A_log",      # mamba
             "model.layers.{bid}.mamba.A_log",         # jamba falcon-h1 granite-hybrid
@@ -860,6 +887,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.SSM_NORM: (
+            "model.layers.{bid}.mixer.norm",        # dory2
             "model.layers.{bid}.mamba.norm",        # falcon-h1 granite-hybrid
             "model.layers.{bid}.linear_attn.norm",  # qwen3next
             "backbone.layers.{bid}.mixer.norm",     # mamba2
@@ -867,6 +895,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.SSM_OUT: (
+            "model.layers.{bid}.mixer.out_proj",         # dory2
             "model.layers.{bid}.out_proj",               # mamba-hf
             "backbone.layers.{bid}.mixer.out_proj",      # mamba
             "model.layers.{bid}.mamba.out_proj",         # jamba falcon-h1 granite-hybrid
@@ -875,6 +904,7 @@ class TensorNameMap:
         ),
 
         MODEL_TENSOR.SSM_ALPHA: (
+            "model.layers.{bid}.mixer.a_proj",           # dory2
             "model.layers.{bid}.linear_attn.in_proj_a",  # qwen3.5
         ),
 
@@ -899,6 +929,7 @@ class TensorNameMap:
             "model.layers.{bid}.self_attn.f_b_proj",
         ),
         MODEL_TENSOR.SSM_BETA: (
+            "model.layers.{bid}.mixer.b_proj",           # dory2
             "model.layers.{bid}.linear_attn.in_proj_b",  # qwen3.5
             "model.layers.{bid}.self_attn.b_proj",       # Kimi Linear
         ),
