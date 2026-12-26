@@ -12,8 +12,8 @@ import kotlin.math.abs
 internal class NeuronTools(
     private val model: () -> String?,
     private val session: () -> Long,
-    private val run: suspend (Long, String, IntArray) -> Any,
     private val runJson: (suspend (Long, String, String) -> String)? = null,
+    private val run: suspend (Long, String, IntArray) -> Any,
 ) {
     private val inspect = AgentTool(
         name = "inspect_neurons",
