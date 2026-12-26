@@ -274,6 +274,8 @@ if (NOT WIN32 OR NOT BUILD_SHARED_LIBS)
     if (LLAMA_SANITIZE_ADDRESS OR CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*address")
         target_compile_definitions(test-spec-ddtree PRIVATE LLAMA_TEST_ASAN)
         target_compile_definitions(test-spec-adaptive-ngram PRIVATE LLAMA_TEST_ASAN)
+        # The 128K paged KV growth test can exceed the default 300 s under instrumentation.
+        set_tests_properties(test-qwen4-128k-context PROPERTIES TIMEOUT 900)
         if (TARGET test-qwen4-kv-pressure-ladder)
             set_tests_properties(test-qwen4-kv-pressure-ladder PROPERTIES TIMEOUT 1200)
         endif()
