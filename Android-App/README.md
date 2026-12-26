@@ -6,9 +6,16 @@ The default build installs **Rosa Agent** as `digital.xingxing.rosa`. Android ke
 
 ## Signed releases
 
-The [release page](https://github.com/kiraboshi/rosa/releases) hosts signed ARM64 CPU builds for Android 7.0 and later. These builds omit Hexagon, Vulkan and image generation. Download the APK and `SHA256SUMS` into one directory and run `sha256sum -c SHA256SUMS`. Debug and release builds have different signatures. Use a release build for subsequent signed updates.
+Choose one signed ARM64 APK for Android 7.0 or later from the [release page](https://github.com/kiraboshi/rosa/releases).
 
-Maintainers should increment `versionCode` and set `versionName` in `app/build.gradle.kts` for each new version. After merging to `main`, push a tag such as `v0.5.12` matching `versionName`. [Core CI](../.github/workflows/regression.yml) tests the tag, checks the APK identity and alignment, then signs it and creates a draft. Review the assets and notes in GitHub Releases before publishing.
+- **accelerated** includes CPU inference, Vulkan GPU support, Qualcomm Hexagon NPU support and image generation. Availability depends on the device and drivers.
+- **cpu** is the smaller download for CPU inference only.
+
+Both APKs share the same app ID and release certificate. Installing one replaces the other and keeps app data. Debug builds have a different signature. Download your chosen APK and `SHA256SUMS` into the same directory and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that your APK is listed as `OK`.
+
+Run [Core CI](../.github/workflows/regression.yml) manually to build and validate both unsigned APKs. The workflow keeps the artifacts for one day. Signing runs only on a version tag push after all required jobs pass.
+
+Maintainers should increment `versionCode` and set `versionName` in `app/build.gradle.kts` for each new version. After merging to `main`, push a tag such as `v0.5.12` matching `versionName`. Core CI checks both APKs for the correct package, version, native libraries and alignment, then signs them and creates one draft with both APKs and their checksums. Review the assets and notes in GitHub Releases before publishing.
 
 The `rosa-release` GitHub environment allows version tags only. Its secrets are `ROSA_KEYSTORE_BASE64` (a base64-encoded PKCS12 store with alias `rosa`) and `ROSA_KEYSTORE_PASSWORD` (also used for the key). Set the environment variable `ROSA_CERT_SHA256` to the certificate's lowercase SHA-256 digest without separators. Keep the signing key and recovery details backed up outside the repository.
 
