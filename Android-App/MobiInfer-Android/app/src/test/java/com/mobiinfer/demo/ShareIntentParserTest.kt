@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ShareIntentParserTest {
 
-    private val pkg = "com.mobiinfer.demo"
+    private val pkg = "digital.xingxing.rosa"
 
     @Test
     fun acceptsValidContentDocumentAndImageShares() {

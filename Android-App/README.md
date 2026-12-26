@@ -2,7 +2,15 @@
 
 [Using Rosa](../README.md) · **English** · [中文](README_zh.md)
 
-The default build installs **Rosa Agent** alongside upstream MobiInfer. The Kotlin namespace and base application ID remain `com.mobiinfer.demo`. Gradle adds `.fork` to the installed application ID and disables the upstream update feed. Models download separately through **Model Management**.
+The default build installs **Rosa Agent** as `digital.xingxing.rosa`. Android keeps it separate from upstream MobiInfer and the earlier `com.mobiinfer.demo.fork` build. Chats, settings and downloaded models stay with the old app. The Kotlin namespace remains `com.mobiinfer.demo` for JNI compatibility. Rosa disables the upstream update feed.
+
+## Signed releases
+
+The [release page](https://github.com/kiraboshi/rosa/releases) hosts signed ARM64 CPU builds for Android 7.0 and later. These builds omit Hexagon, Vulkan and image generation. Download the APK and `SHA256SUMS` into one directory and run `sha256sum -c SHA256SUMS`. Debug and release builds have different signatures. Use a release build for subsequent signed updates.
+
+Maintainers should increment `versionCode` and set `versionName` in `app/build.gradle.kts` for each new version. After merging to `main`, push a tag such as `v0.5.12` matching `versionName`. [Core CI](../.github/workflows/regression.yml) tests the tag, checks the APK identity and alignment, then signs it and creates a draft. Review the assets and notes in GitHub Releases before publishing.
+
+The `rosa-release` GitHub environment allows version tags only. Its secrets are `ROSA_KEYSTORE_BASE64` (a base64-encoded PKCS12 store with alias `rosa`) and `ROSA_KEYSTORE_PASSWORD` (also used for the key). Set the environment variable `ROSA_CERT_SHA256` to the certificate's lowercase SHA-256 digest without separators. Keep the signing key and recovery details backed up outside the repository.
 
 ## Build a CPU debug APK
 

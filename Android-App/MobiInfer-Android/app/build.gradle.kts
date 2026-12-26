@@ -82,7 +82,7 @@ val isForkBuild: Boolean =
     (project.findProperty("upstreamIdentity") as String?)
         ?.lowercase() !in setOf("1", "true", "yes", "on")
 
-val FORK_APPLICATION_ID_SUFFIX = ".fork"
+val ROSA_APPLICATION_ID = "digital.xingxing.rosa"
 
 // -PprebuiltNatives=<dir> packages the native libraries of an official release
 // instead of compiling them (see scripts/dev/extract-prebuilt-natives.py):
@@ -118,10 +118,7 @@ android {
         // `namespace` stays as the Kotlin package (it only names the generated R
         // class). `applicationId` is the real app identity seen by the device and
         // Play Store, so it must not be the `com.example.*` scaffold default.
-        applicationId = "com.mobiinfer.demo"
-        if (isForkBuild) {
-            applicationIdSuffix = FORK_APPLICATION_ID_SUFFIX
-        }
+        applicationId = if (isForkBuild) ROSA_APPLICATION_ID else "com.mobiinfer.demo"
         // The launcher label distinguishes the fork from the official app.
         manifestPlaceholders["appLabel"] =
             if (isForkBuild) "@string/app_name_fork" else "@string/app_name"

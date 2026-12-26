@@ -18,7 +18,7 @@ class ShellRulesTest {
             "/system/xbin/su ls" to "Commands run as the shell user; becoming root is not allowed",
             "sudo ls" to "Commands run as the shell user; becoming root is not allowed",
             // On a debug build this would become the app, and read its preferences: the keys and the control token.
-            "run-as com.mobiinfer.demo.fork cat shared_prefs/model_prefs.xml" to "Commands run as the shell user; becoming the app is not allowed",
+            "run-as digital.xingxing.rosa cat shared_prefs/model_prefs.xml" to "Commands run as the shell user; becoming the app is not allowed",
             "/system/bin/run-as ls" to "Commands run as the shell user; becoming the app is not allowed",
             "x".repeat(2001) to "The command is too long",
             "ls\u0000rm" to "The command has a stray character in it",
