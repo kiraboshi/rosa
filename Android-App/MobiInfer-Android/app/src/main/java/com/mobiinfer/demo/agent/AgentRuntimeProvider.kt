@@ -326,11 +326,9 @@ object AgentRuntimeProvider {
                 settings = { OnlineSettings.from(prefs) },
                 key = { ModelPrefsStore.getOnlineApiKey(prefs) },
             ),
-            // Read for each call: the conversation of the run in progress, or of the last one.
-            route = {
-                if (guard(app).decision(Capability.ONLINE_MODEL) == Consent.DENY) ChatRoute.ON_DEVICE
-                else ModelRoute.of(prefs, made.get()?.currentSessionId)
-            },
+            agentSession = { made.get()?.currentSessionId },
+            route = { conversationId -> routeOf(app, conversationId) },
+            canFallBack = { LlamaEngine.getInstanceOrNull()?.hasLoopbackServer == true },
             settings = { OnlineSettings.from(prefs) },
             calls = calls,
             meter = onlineMeter(),

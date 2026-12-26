@@ -4,7 +4,6 @@ import com.mobiinfer.demo.LocalServerChatClient.ChatCompletionRequest
 import com.mobiinfer.demo.LocalServerChatClient.StreamEvent
 import com.mobiinfer.demo.ServerFirstChatBridge
 import com.mobiinfer.demo.agent.AgentMessage
-import com.mobiinfer.demo.agent.ChatCompletionSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
@@ -13,7 +12,10 @@ import kotlinx.coroutines.flow.flow
  * chat's stream expects: reasoning inside `<think>` tags, as the phone's own
  * server sends it. Says which model answered once the turn has ended.
  */
-class OnlineTurn(private val source: ChatCompletionSource) {
+class OnlineTurn(
+    private val source: RoutedChatCompletionSource,
+    private val conversationId: String,
+) {
     /** The model that wrote the answer, by name; set when the turn ends. */
     var model: String? = null
         private set
@@ -24,7 +26,7 @@ class OnlineTurn(private val source: ChatCompletionSource) {
 
     fun stream(request: ChatCompletionRequest): Flow<String> = flow {
         val formatter = ServerFirstChatBridge.StreamChunkFormatter()
-        source.stream(request).collect { event ->
+        source.streamFor(conversationId, request).collect { event ->
             val text = when (event) {
                 is StreamEvent.ReasoningDelta -> formatter.onReasoningDelta(event.text)
                 is StreamEvent.ContentDelta -> formatter.onContentDelta(event.text)

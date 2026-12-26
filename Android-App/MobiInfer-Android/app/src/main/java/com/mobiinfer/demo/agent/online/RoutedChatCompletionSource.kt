@@ -24,7 +24,9 @@ class RoutedChatCompletionSource(
     private val local: ChatCompletionSource,
     private val online: ChatCompletionSource,
     /** Read for every call, so a switch made between turns applies to the next one. */
-    private val route: () -> ChatRoute,
+    private val route: (String?) -> ChatRoute,
+    private val agentSession: () -> String?,
+    private val canFallBack: () -> Boolean,
     private val settings: () -> OnlineSettings,
     private val calls: CallLog,
     /** The online model's own speed, kept apart from the phone's. */
@@ -32,11 +34,15 @@ class RoutedChatCompletionSource(
     private val onFallBack: () -> Unit = {},
 ) : ChatCompletionSource {
 
-    /** Where a call made now would go. */
-    fun routeNow(): ChatRoute = route()
+    /** Only agent requests use the running agent's session. */
+    fun routeNow(): ChatRoute = route(agentSession())
 
-    override fun stream(request: ChatCompletionRequest): Flow<StreamEvent> = flow {
-        if (route() != ChatRoute.ONLINE) {
+    override fun stream(request: ChatCompletionRequest): Flow<StreamEvent> =
+        streamFor(agentSession(), request)
+
+    /** Pin the conversation to the request, but recheck its route and consent at collection. */
+    internal fun streamFor(conversationId: String?, request: ChatCompletionRequest): Flow<StreamEvent> = flow {
+        if (route(conversationId) != ChatRoute.ONLINE) {
             emitAll(local.stream(request))
             return@flow
         }
@@ -69,7 +75,7 @@ class RoutedChatCompletionSource(
         timing.failed()
         meter.failed()
         val problem = failure
-        if (shown) throw problem
+        if (shown || !canFallBack()) throw problem
 
         // Nothing was shown, so the turn can be the phone's as if it had been asked first.
         onFallBack()
