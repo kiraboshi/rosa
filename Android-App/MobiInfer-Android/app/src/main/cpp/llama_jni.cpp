@@ -36,6 +36,7 @@
 #include "q4-diag.h"
 #include "moe_config.h"
 #include "moe_runtime.h"
+#include "dense_slot_runtime.h"
 #include "local_api_telemetry.h"
 #include "moe_kvsnap.h"
 #include "moe_pressure_bridge.h"
@@ -585,6 +586,8 @@ static int                                g_image_max_slice_nums = 9;
 static int                                g_image_min_tokens = -1;
 static int                                g_image_max_tokens = -1;
 static std::atomic<bool>                  g_elastic_resize_enabled{false};
+static std::atomic<int>                   g_co_resident_reserved_mb{0};
+static std::atomic<int>                   g_primary_dory2_num_loops{0};
 
 // Process-wide LRU disk session KV snapshot store shared cleanly with MoeRuntime / server_context.
 static std::mutex                               g_session_kv_snap_mtx;
@@ -1516,8 +1519,18 @@ Java_com_mobiinfer_demo_LlamaEngine_load(JNIEnv *env, jobject, jstring jmodel_pa
 
     if (g_moe) {
         try {
+            const int explicit_reserved = g_co_resident_reserved_mb.load(std::memory_order_acquire);
+            const int aux_reserved = mobiinfer::dense_slot_manager().total_estimated_ram_mb();
+            const int total_reserved = std::max(explicit_reserved, aux_reserved);
+            const int effective_budget_mb = total_reserved > 0
+                ? std::max(kLowRamSlimmingMinMb, (int) memory_budget_mb - total_reserved)
+                : (int) memory_budget_mb;
+            if (total_reserved > 0) {
+                LOGi("MoE runtime: deducting %d MB co-resident reserve (budget %d -> %d MB)",
+                     total_reserved, (int) memory_budget_mb, effective_budget_mb);
+            }
             auto runtime = std::make_unique<MoeRuntime>(
-                model_path, g_experts_path, memory_budget_mb, g_requested_context_size,
+                model_path, g_experts_path, effective_budget_mb, g_requested_context_size,
                 g_image_min_tokens, g_image_max_tokens,
                 g_elastic_resize_enabled.load(std::memory_order_acquire));
             runtime->setSamplingTemperature(
@@ -1568,16 +1581,37 @@ Java_com_mobiinfer_demo_LlamaEngine_load(JNIEnv *env, jobject, jstring jmodel_pa
         return 0; // The CLI core loads target, draft and vision together in prepare().
     }
 
-    auto *model = llama_model_load_from_file(model_path, model_params);
-    if (!model && active_backend == RuntimeBackend::GPU_VULKAN) {
-        LOGw("Vulkan GPU model load failed; retrying on CPU fallback");
-        llama_model_params cpu_params = llama_model_default_params();
-        configure_cpu_params(cpu_params, large_file_mmap);
-        model = llama_model_load_from_file(model_path, cpu_params);
-        if (model) {
-            std::lock_guard<std::mutex> lk(g_backend_mu);
-            g_active_backend = RuntimeBackend::CPU;
-            g_backend_description = large_file_mmap ? "CPU (ARM KleidiAI, mmap)" : "CPU (ARM KleidiAI)";
+    std::vector<llama_model_kv_override> primary_kv_overrides;
+    const int dory2_loops = g_primary_dory2_num_loops.load(std::memory_order_acquire);
+    if (dory2_loops >= 1 && dory2_loops <= 4) {
+        std::string ov_err;
+        const std::string ov_json = nlohmann::json{
+            { "dory2.num_loops", dory2_loops },
+            { "dory2.recurrent_kv_cache_mode", "last_loop" },
+        }.dump();
+        if (mobiinfer::parse_kv_overrides_json(ov_json, primary_kv_overrides, ov_err) &&
+            !primary_kv_overrides.empty()) {
+            model_params.kv_overrides = primary_kv_overrides.data();
+        }
+    }
+
+    llama_model * model = nullptr;
+    {
+        std::lock_guard<std::mutex> init_lk(mobiinfer::model_load_init_mutex());
+        model = llama_model_load_from_file(model_path, model_params);
+        if (!model && active_backend == RuntimeBackend::GPU_VULKAN) {
+            LOGw("Vulkan GPU model load failed; retrying on CPU fallback");
+            llama_model_params cpu_params = llama_model_default_params();
+            configure_cpu_params(cpu_params, large_file_mmap);
+            if (!primary_kv_overrides.empty()) {
+                cpu_params.kv_overrides = primary_kv_overrides.data();
+            }
+            model = llama_model_load_from_file(model_path, cpu_params);
+            if (model) {
+                std::lock_guard<std::mutex> lk(g_backend_mu);
+                g_active_backend = RuntimeBackend::CPU;
+                g_backend_description = large_file_mmap ? "CPU (ARM KleidiAI, mmap)" : "CPU (ARM KleidiAI)";
+            }
         }
     }
     std::string loaded_path = model_path_utf.str();
@@ -2012,6 +2046,7 @@ Java_com_mobiinfer_demo_LlamaEngine_prepare(JNIEnv * /*env*/, jobject /*unused*/
     clear_last_error();
     if (g_moe_runtime) {
         try {
+            std::lock_guard<std::mutex> init_lk(mobiinfer::model_load_init_mutex());
             if (!g_moe_runtime->start()) {
                 const std::string detail = g_moe_runtime->lastError();
                 set_last_error(detail.empty() ? "MoE runtime startup failed" : detail);
@@ -4408,6 +4443,108 @@ Java_com_mobiinfer_demo_LlamaEngine_getDmaPaceModeNative(JNIEnv * /*env*/, jobje
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_setCoResidentReservedMbNative(JNIEnv * /*env*/, jobject /*unused*/, jint reserved_mb) {
+    g_co_resident_reserved_mb.store(std::max<int>(0, (int) reserved_mb), std::memory_order_release);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_setDory2NumLoopsNative(JNIEnv * /*env*/, jobject /*unused*/, jint loops) {
+    const int clamped = loops <= 0 ? 0 : std::clamp<int>((int) loops, 1, 4);
+    g_primary_dory2_num_loops.store(clamped, std::memory_order_release);
+}
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_openAuxSlotNative(
+        JNIEnv * env, jobject /*unused*/,
+        jstring jmodel_path, jint jbackend_mode, jint jn_ctx, jint jn_threads, jstring jkv_overrides_json) {
+    clear_last_error();
+    ScopedJniUtfChars path_utf(env, jmodel_path);
+    if (!path_utf) {
+        set_last_error("Invalid auxiliary model path");
+        return 0;
+    }
+    mobiinfer::AuxSlotConfig cfg{};
+    cfg.model_path = path_utf.str();
+    cfg.backend_mode = static_cast<mobiinfer::AuxBackendMode>(std::clamp<int>((int) jbackend_mode, 0, 2));
+    cfg.n_ctx = (int32_t) jn_ctx;
+    cfg.n_threads = (int32_t) jn_threads;
+    cfg.low_vmem = mobiinfer::low_vmem_required();
+    if (jkv_overrides_json != nullptr) {
+        ScopedJniUtfChars ov_utf(env, jkv_overrides_json);
+        if (ov_utf) {
+            cfg.kv_overrides_json = ov_utf.str();
+        }
+    }
+    std::string err;
+    const int64_t handle = mobiinfer::dense_slot_manager().open_slot(cfg, err);
+    if (handle <= 0 && !err.empty()) {
+        set_last_error(err);
+    }
+    return (jlong) handle;
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_runAuxCompletionNative(
+        JNIEnv * env, jobject /*unused*/,
+        jlong jhandle, jstring jsystem_prompt, jstring juser_prompt,
+        jint jmax_tokens, jfloat jtemperature, jboolean jenable_thinking) {
+    mobiinfer::AuxCompletionRequest req{};
+    if (jsystem_prompt != nullptr) {
+        ScopedJniUtfChars sys_utf(env, jsystem_prompt);
+        if (sys_utf) req.system_prompt = sys_utf.str();
+    }
+    if (juser_prompt != nullptr) {
+        ScopedJniUtfChars usr_utf(env, juser_prompt);
+        if (usr_utf) req.user_prompt = usr_utf.str();
+    }
+    req.max_tokens = (int32_t) jmax_tokens;
+    req.temperature = (float) jtemperature;
+    req.enable_thinking = (jenable_thinking != JNI_FALSE);
+
+    const auto res = mobiinfer::dense_slot_manager().run_completion((int64_t) jhandle, req);
+    const nlohmann::json out = {
+        { "ok",            res.ok },
+        { "text",          res.text },
+        { "finish_reason", res.finish_reason },
+        { "error",         res.error },
+        { "prompt_tokens", res.prompt_tokens },
+        { "gen_tokens",    res.gen_tokens },
+        { "elapsed_ms",    res.elapsed_ms },
+    };
+    return env->NewStringUTF(out.dump().c_str());
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_closeAuxSlotNative(JNIEnv * /*env*/, jobject /*unused*/, jlong jhandle) {
+    return mobiinfer::dense_slot_manager().close_slot((int64_t) jhandle) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_closeAllAuxSlotsNative(JNIEnv * /*env*/, jobject /*unused*/) {
+    mobiinfer::dense_slot_manager().close_all();
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_getAuxSlotStatsNative(JNIEnv * env, jobject /*unused*/, jlong jhandle) {
+    const std::string stats = mobiinfer::dense_slot_manager().slot_stats_json((int64_t) jhandle);
+    return env->NewStringUTF(stats.c_str());
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_mobiinfer_demo_LlamaEngine_getTotalAuxSlotRamMbNative(JNIEnv * /*env*/, jobject /*unused*/) {
+    return (jint) mobiinfer::dense_slot_manager().total_estimated_ram_mb();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_mobiinfer_demo_LlamaEngine_shutdown(JNIEnv *, jobject /*unused*/) {
+    mobiinfer::dense_slot_manager().close_all();
     llama_backend_free();
 }

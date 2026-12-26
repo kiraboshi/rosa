@@ -46,6 +46,12 @@ class DecisionEngine(
     private val classifier: (Rule) -> Classifier,
     /** True when judging the rule sends what happened off the phone. */
     private val remote: (Rule) -> Boolean,
+    /**
+     * True when judging the rule can run concurrently while an agent run is active
+     * (off-phone rules, or local rules backed by a Tier 1 resident CPU/Vulkan Decision model).
+     * Defaults to [remote] for backwards compatibility with single-slot local inference.
+     */
+    private val canRunConcurrently: (Rule) -> Boolean = remote,
     /** The user's leave to send something off the phone; false when it was not given just now. */
     private val leave: suspend () -> Boolean,
     /** False when the user said never to decisions at all. */
@@ -134,7 +140,7 @@ class DecisionEngine(
             for (rule in rules()) {
                 if (event.kind !in rule.on || !ledger.isEnabled(rule.name)) continue
                 if (rule.filter != null && !rule.filter.matches(event.text)) continue
-                if (remote(rule) || !open) enqueue(rule, event) else hold(rule, event)
+                if (canRunConcurrently(rule) || !open) enqueue(rule, event) else hold(rule, event)
             }
         }
         if (event is AppEvent.RunFinished) release()

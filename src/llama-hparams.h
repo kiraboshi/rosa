@@ -171,6 +171,7 @@ struct llama_hparams {
     uint32_t ssm_d_state = 0;
     uint32_t ssm_dt_rank = 0;
     uint32_t ssm_n_group = 0;
+    uint32_t ssm_n_householder = 1;
 
     // for Kimi Linear KDA
     uint32_t n_embd_head_kda = 0;

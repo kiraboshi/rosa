@@ -291,6 +291,9 @@ class ModelInfoDualRepoTest {
                 "sage-a1.5",
                 "qwen3-30b-a3b",
                 "qwen3-vl-4b-instruct",
+                "dory2-4b-q4km",
+                "qwen3-1.7b-decision-q4km",
+                "qwen3-0.6b-decision-q8",
             ),
             llmIds
         )

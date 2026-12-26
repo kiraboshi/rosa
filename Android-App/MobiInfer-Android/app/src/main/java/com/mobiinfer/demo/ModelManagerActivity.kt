@@ -3142,10 +3142,24 @@ class ModelManagerActivity : AppCompatActivity() {
         refreshContextPresets()
     }
 
+    private fun deviceRamGb(): Int {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 16
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        return ((info.totalMem + 500_000_000L) / 1_000_000_000L).toInt().coerceAtLeast(4)
+    }
+
     /** Models belonging to the family currently shown for the active backend. */
     private fun modelsForMode(): List<ModelInfo> {
         if (!LlamaEngine.isBackendProbed()) return emptyList()
-        return ModelInfo.availableModelsFor(LlamaEngine.getActiveBackend()).filter { it.isImage == imageMode }
+        val curatedOnly = ModelPrefsStore.isCuratedCatalogOnly(applicationContext)
+        return ModelCatalog.modelsForRole(
+            backend = LlamaEngine.getActiveBackend(),
+            role = if (imageMode) ModelRole.IMAGE else null,
+            curatedOnly = curatedOnly,
+            deviceRamGb = deviceRamGb(),
+            lowVmem = LlamaEngine.isLowVmemDevice(),
+        ).filter { it.isImage == imageMode }
     }
 
     /** Selected model of the currently shown family, if any. */
@@ -3159,6 +3173,15 @@ class ModelManagerActivity : AppCompatActivity() {
         if (localApiBusy || benchmarkJob?.isActive == true) {
             modelAdapter.updateSelection(previous.id)
             Toast.makeText(this, R.string.toast_please_wait_model, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (model.isDecisionCapable && ModelRole.GENERAL !in model.roles) {
+            ModelPrefsStore.setSelectedModelForRole(this, ModelRole.DECISION, model.id)
+            Toast.makeText(
+                this,
+                "Decision model set to ${ModelFamilyGroup.localizedDisplayName(this, model)}",
+                Toast.LENGTH_SHORT,
+            ).show()
             return
         }
         if (model.retired && modelAdapter.stateOf(model.id) != ModelRowState.READY) {
@@ -3622,11 +3645,16 @@ class ModelManagerActivity : AppCompatActivity() {
                 val resolvedModels = if (!probed) {
                     emptyList()
                 } else {
-                    ModelInfo.availableModelsFor(
+                    val curatedOnly = ModelPrefsStore.isCuratedCatalogOnly(applicationContext)
+                    ModelCatalog.modelsForRole(
                         backend = activeBackend,
-                        includeInstalledRetired = { retiredModel ->
-                            ModelStorage.hasAnyLocalFiles(applicationContext, retiredModel)
-                        }
+                        role = if (currentImageMode) ModelRole.IMAGE else null,
+                        curatedOnly = curatedOnly,
+                        deviceRamGb = deviceRamGb(),
+                        lowVmem = LlamaEngine.isLowVmemDevice(),
+                        includeInstalledLegacy = { candidate ->
+                            ModelStorage.hasAnyLocalFiles(applicationContext, candidate)
+                        },
                     ).filter { it.isImage == currentImageMode }
                 }
                 val initialStates = resolvedModels.associate { model ->

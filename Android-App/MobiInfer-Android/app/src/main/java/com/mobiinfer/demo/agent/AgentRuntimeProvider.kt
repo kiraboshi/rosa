@@ -41,6 +41,7 @@ import com.mobiinfer.demo.agent.decision.DecisionLedger
 import com.mobiinfer.demo.agent.decision.DecisionSettings
 import com.mobiinfer.demo.agent.decision.DecisionStore
 import com.mobiinfer.demo.agent.decision.DecisionTools
+import com.mobiinfer.demo.agent.decision.DedicatedDecisionClassifier
 import com.mobiinfer.demo.agent.decision.LocalClassifier
 import com.mobiinfer.demo.agent.decision.OpenRouterClassifier
 import com.mobiinfer.demo.agent.decision.RuntimeActions
@@ -651,19 +652,39 @@ object AgentRuntimeProvider {
             },
         ).also { made.set(it) }
 
-        // What judges the rules: a model on OpenRouter, or the phone's own, once a run has ended.
+        // What judges the rules: a model on OpenRouter, a dedicated Tier 1 resident
+        // local Decision model (running concurrently on CPU KleidiAI without touching
+        // HTP), or the primary loopback model once a run has ended.
         val engine = LlamaEngine.getInstance(app)
+        val orchestrator = orchestrator(app)
         val offPhone: (DecisionStore.Rule) -> Boolean = { rule -> offPhone(rule, DecisionSettings.from(prefs).classifier) }
         val openrouter = OpenRouterClassifier(env.http, { DecisionSettings.from(prefs) }) { ModelPrefsStore.getOpenRouterApiKey(prefs) }
-        val local = LocalClassifier(
+        val sharedLocal = LocalClassifier(
             source = { engine.takeIf { it.hasLoopbackServer }?.agentCompletionSource() },
             busy = { runtime.isRunning || engine.decodeMeter.reading().active },
+        )
+        val dedicatedLocal = DedicatedDecisionClassifier(
+            ensureResident = { ensureDecisionModelResident(app, orchestrator) },
+            runResident = { sys, usr, maxTok ->
+                orchestrator.runResidentCompletion(
+                    role = com.mobiinfer.demo.ModelRole.DECISION,
+                    systemPrompt = sys,
+                    userPrompt = usr,
+                    maxTokens = maxTok,
+                    temperature = 0f,
+                    enableThinking = false,
+                )
+            },
+            fallback = sharedLocal,
         )
         decisions = DecisionEngine(
             events = runtime.events,
             rules = rules::list,
-            classifier = { rule -> if (offPhone(rule)) openrouter else local },
+            classifier = { rule -> if (offPhone(rule)) openrouter else dedicatedLocal },
             remote = offPhone,
+            canRunConcurrently = { rule ->
+                offPhone(rule) || orchestrator.canRunConcurrentlyWithPrimary(com.mobiinfer.demo.ModelRole.DECISION)
+            },
             // Sending what happened off the phone is a capability like any other: asked until allowed for good.
             leave = { gate.admit(Capability.DECISIONS) },
             allowed = { gate.decision(Capability.DECISIONS) != Consent.DENY },
@@ -717,6 +738,54 @@ object AgentRuntimeProvider {
         val app = context.applicationContext
         val settings = DecisionSettings.from(ModelPrefsStore.prefs(app))
         return app.getString(if (offPhone(rule, settings.classifier)) R.string.decision_sends_online else R.string.decision_sends_local, settings.model)
+    }
+
+    @Volatile
+    private var orchestratorInstance: com.mobiinfer.demo.ModelOrchestrator? = null
+
+    /** Process-wide Option D [com.mobiinfer.demo.ModelOrchestrator] coordinating resident & swap tiers. */
+    fun orchestrator(context: Context): com.mobiinfer.demo.ModelOrchestrator =
+        orchestratorInstance ?: synchronized(this) {
+            orchestratorInstance ?: run {
+                val app = context.applicationContext
+                val engine = LlamaEngine.getInstance(app)
+                com.mobiinfer.demo.ModelOrchestrator(
+                    driver = engine.createOrchestratorDriver(),
+                    deviceProfile = {
+                        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                        val info = android.app.ActivityManager.MemoryInfo()
+                        am.getMemoryInfo(info)
+                        val ramGb = ((info.totalMem + 500_000_000L) / 1_000_000_000L).toInt().coerceAtLeast(4)
+                        com.mobiinfer.demo.DeviceTierProfile(
+                            backend = LlamaEngine.getActiveBackend(),
+                            totalRamGb = ramGb,
+                            lowVmem = LlamaEngine.isLowVmemDevice(),
+                        )
+                    },
+                )
+            }.also { orchestratorInstance = it }
+        }
+
+    internal fun installedDecisionModel(app: Context): com.mobiinfer.demo.ModelInfo? {
+        if (!ModelPrefsStore.isDecisionResidentEnabled(app)) return null
+        return ModelPrefsStore.getSelectedModelForRole(
+            context = app,
+            role = com.mobiinfer.demo.ModelRole.DECISION,
+            activeBackend = LlamaEngine.getActiveBackend(),
+        )?.takeIf { LlamaEngine.modelsExist(app, it) }
+    }
+
+    private suspend fun ensureDecisionModelResident(
+        app: Context,
+        orchestrator: com.mobiinfer.demo.ModelOrchestrator,
+    ): Boolean {
+        val model = installedDecisionModel(app) ?: return false
+        val path = LlamaEngine.modelPath(app, model)
+        return orchestrator.ensureResident(
+            role = com.mobiinfer.demo.ModelRole.DECISION,
+            model = model,
+            modelPath = path,
+        ) != null
     }
 
     @Volatile

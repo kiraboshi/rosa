@@ -22,6 +22,7 @@
 // first split of the process.  Line buffering keeps the tail available even if
 // the app is force-stopped instead of exiting normally.
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -60,9 +61,14 @@ inline FILE * ggml_q4_split_timing_file() {
 }
 
 inline int64_t ggml_q4_split_timing_now_ms() {
+#if defined(_WIN32)
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+#else
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     return (int64_t) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
 }
 
 // Writes one split row.  `file` may be null (disabled or open failure); the
