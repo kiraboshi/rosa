@@ -1802,6 +1802,7 @@ void test_case5_loopback_http_lifecycle_and_security(
                 return false;
             }
             http->get("/health", routes->get_health);
+            http->get("/slots", routes->get_slots);
             http->get("/v1/models", routes->get_models);
             http->post("/v1/chat/completions", routes->post_chat_completions);
             http->is_ready.store(true);
@@ -1949,14 +1950,16 @@ void test_case5_loopback_http_lifecycle_and_security(
             const int port2 = http->port;
             CHECK(port2 > 0);
 
-            // Trigger IDLE_EVICT on target KV via flash offload while idle, then serve HTTP chat
-            llama_context * ctx = ctx_server.get_llama_context();
-            REQUIRE(ctx != nullptr, "Case 5D: get_llama_context returned null");
-            (void) llama_context_kv_flash_offload(ctx, /*to_flash=*/true);
-
             httplib::Client cli("127.0.0.1", port2);
             cli.set_connection_timeout(5, 0);
             cli.set_read_timeout(15, 0);
+            // Joining the HTTP thread does not join the inference worker. Wait for
+            // the interrupted stream in 5C to release its slot before freeing KV.
+            REQUIRE(wait_all_slots_idle(cli, 1), "Case 5D: worker still decoding after HTTP restart");
+            llama_context * ctx = ctx_server.get_llama_context();
+            REQUIRE(ctx != nullptr, "Case 5D: get_llama_context returned null");
+            (void) llama_context_kv_flash_offload(ctx, /*idle_full_evict=*/true);
+
             const json chat_req = {
                 {"model", "local"},
                 {"messages", {{{"role", "user"}, {"content", "hello world"}}}},
