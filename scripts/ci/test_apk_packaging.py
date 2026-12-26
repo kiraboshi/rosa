@@ -98,6 +98,34 @@ class ApkPackagingTests(unittest.TestCase):
             self.assertEqual(stats["dsp_skel_count"], 1)
             self.assertEqual(apk_check.main([str(apk)]), 0)
 
+    def test_release_variants(self) -> None:
+        arm = _make_elf64_aarch64([0x4000])
+        prefix = "lib/arm64-v8a/"
+        cpu = {prefix + name: arm for name in ("libmobiinfer.so", "libllama.so", "libggml-cpu.so")}
+        extras = {prefix + name: arm for name in (
+            "libggml-vulkan.so", "libggml-hexagon.so", "libimagegen.so", "libstable-diffusion.so",
+        )}
+        for arch in ("v73", "v75", "v79", "v81", "v85"):
+            for family in ("htp", "htp-img"):
+                extras[f"{prefix}libggml-{family}-{arch}.so"] = _make_elf32_qdsp6()
+
+        with tempfile.TemporaryDirectory() as td:
+            apk = _build_apk(Path(td) / "release.apk", cpu)
+            self.assertEqual(apk_check.main([str(apk), "--variant", "cpu"]), 0)
+            _build_apk(apk, {**cpu, **extras})
+            self.assertEqual(apk_check.main([str(apk), "--variant", "accelerated"]), 0)
+            for name in extras:
+                with self.subTest(library=name):
+                    partial = {**cpu, **extras}
+                    del partial[name]
+                    _build_apk(apk, partial)
+                    errors, _ = apk_check.validate_apk_packaging(apk, variant="accelerated")
+                    self.assertEqual(errors, [f"missing required library: {name}"])
+                    _build_apk(apk, {**cpu, name: extras[name]})
+                    errors, _ = apk_check.validate_apk_packaging(apk, variant="cpu")
+                    self.assertEqual(len(errors), 1)
+                    self.assertIn(Path(name).name, errors[0])
+
     def test_missing_required_libs_fails(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             apk = _build_apk(

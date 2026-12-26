@@ -6,9 +6,16 @@
 
 ## 签名发布
 
-[发布页](https://github.com/kiraboshi/rosa/releases)提供适用于 Android 7.0 及以上版本的 ARM64 CPU 安装包，不含 Hexagon、Vulkan 和图像生成功能。将 APK 和 `SHA256SUMS` 放在同一目录，运行 `sha256sum -c SHA256SUMS` 校验文件。调试版和正式版的签名不同，后续更新请使用相同签名的正式版。
+从[发布页](https://github.com/kiraboshi/rosa/releases)选择一个适用于 Android 7.0 及以上版本的 ARM64 签名安装包。
 
-维护者发布新版本时，请在 `app/build.gradle.kts` 中递增 `versionCode`，更新 `versionName`，合并到 `main` 后再推送与版本号匹配的标签（例如 `v0.5.12`）。[Core CI](../.github/workflows/regression.yml) 会运行测试、校验 APK、签名并创建发布草稿。请在 GitHub Releases 中核对附件和说明后手动发布。
+- **accelerated** 包含 CPU 推理、Vulkan GPU 加速、Qualcomm Hexagon NPU 加速和图像生成功能。实际可用功能取决于设备和驱动。
+- **cpu** 仅支持 CPU 推理，安装包较小。
+
+两个安装包使用相同的应用 ID 和签名，切换版本时会覆盖安装并保留应用数据。调试版使用不同的签名。将所选 APK 和 `SHA256SUMS` 放在同一目录，运行 `sha256sum --check --ignore-missing SHA256SUMS`，确认该 APK 的校验结果为 `OK`。
+
+手动运行 Core CI 可构建并校验两个未签名的 APK，产物保留一天。仅推送版本标签且所有必要检查通过后才会签名。
+
+维护者发布新版本时，请在 `app/build.gradle.kts` 中递增 `versionCode`，更新 `versionName`，合并到 `main` 后再推送与版本号匹配的标签（例如 `v0.5.12`）。[Core CI](../.github/workflows/regression.yml) 会运行测试、校验并签名两个 APK，创建包含两个安装包及其校验和的发布草稿。请在 GitHub Releases 中核对附件和说明后手动发布。
 
 ## 构建 CPU 调试版
 
