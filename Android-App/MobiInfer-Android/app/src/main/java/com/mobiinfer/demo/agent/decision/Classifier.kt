@@ -275,3 +275,37 @@ internal class LocalClassifier(
         private const val MAX_TOKENS = 400
     }
 }
+
+/**
+ * Classifies events using a dedicated Tier 1 always-resident local Decision slot
+ * managed by [com.mobiinfer.demo.ModelOrchestrator] (e.g. Qwen3-1.7B on CPU KleidiAI
+ * or NVIDIA Dory 2.0 4B), falling back cleanly to [fallback] (the shared primary
+ * loopback model) whenever no dedicated local decision model is installed or resident.
+ */
+internal class DedicatedDecisionClassifier(
+    private val ensureResident: suspend () -> Boolean,
+    private val runResident: suspend (systemPrompt: String, userPrompt: String, maxTokens: Int) -> com.mobiinfer.demo.ModelOrchestrator.AuxCompletionOutput,
+    private val fallback: Classifier,
+) : Classifier {
+    override suspend fun judge(rule: DecisionStore.Rule, events: List<AppEvent>): Verdict {
+        if (!ensureResident()) {
+            return fallback.judge(rule, events)
+        }
+        val res = try {
+            runResident(ClassifierPrompt.system(rule), ClassifierPrompt.event(events), MAX_TOKENS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Verdict.None("the decision model could not answer (${e.javaClass.simpleName})")
+        }
+        if (!res.ok) {
+            return Verdict.None(res.error.ifBlank { "the decision model could not answer" })
+        }
+        if (res.finishReason == "length") return Verdict.None(LocalClassifier.TOO_LONG)
+        return OpenRouterClassifier.answer(res.text, rule) ?: Verdict.None(OpenRouterClassifier.BAD_ANSWER)
+    }
+
+    companion object {
+        private const val MAX_TOKENS = 400
+    }
+}

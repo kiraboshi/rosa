@@ -2269,6 +2269,99 @@ class LlamaEngine private constructor(
 
     private external fun consumeHtpLoadRejection(): Boolean
 
+    internal external fun setCoResidentReservedMbNative(reservedMb: Int)
+    internal external fun setDory2NumLoopsNative(loops: Int)
+    internal external fun openAuxSlotNative(
+        modelPath: String,
+        backendMode: Int,
+        nCtx: Int,
+        nThreads: Int,
+        kvOverridesJson: String?,
+    ): Long
+    internal external fun runAuxCompletionNative(
+        handle: Long,
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int,
+        temperature: Float,
+        enableThinking: Boolean,
+    ): String
+    internal external fun closeAuxSlotNative(handle: Long): Boolean
+    internal external fun closeAllAuxSlotsNative()
+    internal external fun getAuxSlotStatsNative(handle: Long): String
+    internal external fun getTotalAuxSlotRamMbNative(): Int
+
+    /**
+     * Production [ModelOrchestrator.SlotDriver] backed by this [LlamaEngine]'s native
+     * handle-based auxiliary slot table (`dense_slot_runtime.cpp`).
+     */
+    internal fun createOrchestratorDriver(): ModelOrchestrator.SlotDriver =
+        object : ModelOrchestrator.SlotDriver {
+            override fun openAuxSlot(
+                modelPath: String,
+                backendMode: Int,
+                nCtx: Int,
+                nThreads: Int,
+                kvOverridesJson: String?,
+            ): Long {
+                if (!nativeLoaded) return 0L
+                return runCatching {
+                    openAuxSlotNative(modelPath, backendMode, nCtx, nThreads, kvOverridesJson)
+                }.getOrDefault(0L)
+            }
+
+            override fun runAuxCompletion(
+                handle: Long,
+                systemPrompt: String,
+                userPrompt: String,
+                maxTokens: Int,
+                temperature: Float,
+                enableThinking: Boolean,
+            ): ModelOrchestrator.AuxCompletionOutput {
+                if (!nativeLoaded) {
+                    return ModelOrchestrator.AuxCompletionOutput(
+                        ok = false,
+                        finishReason = "error",
+                        error = "Native library not initialized",
+                    )
+                }
+                val raw = runCatching {
+                    runAuxCompletionNative(handle, systemPrompt, userPrompt, maxTokens, temperature, enableThinking)
+                }.getOrElse { e ->
+                    return ModelOrchestrator.AuxCompletionOutput(
+                        ok = false,
+                        finishReason = "error",
+                        error = e.message ?: e.javaClass.simpleName,
+                    )
+                }
+                val parsed = runCatching { com.mobiinfer.demo.agent.AgentJson.parseObject(raw) }.getOrNull()
+                    ?: return ModelOrchestrator.AuxCompletionOutput(
+                        ok = false,
+                        finishReason = "error",
+                        error = "Malformed auxiliary completion response",
+                    )
+                return ModelOrchestrator.AuxCompletionOutput(
+                    ok = parsed["ok"] as? Boolean ?: false,
+                    text = parsed["text"] as? String ?: "",
+                    finishReason = parsed["finish_reason"] as? String ?: "",
+                    error = parsed["error"] as? String ?: "",
+                    promptTokens = (parsed["prompt_tokens"] as? Number)?.toInt() ?: 0,
+                    genTokens = (parsed["gen_tokens"] as? Number)?.toInt() ?: 0,
+                    elapsedMs = (parsed["elapsed_ms"] as? Number)?.toLong() ?: 0L,
+                )
+            }
+
+            override fun closeAuxSlot(handle: Long): Boolean {
+                if (!nativeLoaded) return false
+                return runCatching { closeAuxSlotNative(handle) }.getOrDefault(false)
+            }
+
+            override fun setPrimaryCoResidentReservedMb(reservedMb: Int) {
+                if (!nativeLoaded) return
+                runCatching { setCoResidentReservedMbNative(reservedMb) }
+            }
+        }
+
     private fun modelLoadFailure(stage: AppError.LoadStage, code: Int, message: String): RuntimeException {
         if (consumeHtpLoadRejection()) {
             _htpLoadRejected.value = true
@@ -2355,6 +2448,9 @@ class LlamaEngine private constructor(
                 setElasticResizeEnabledNative(elasticEnabled)
                 setEnableThinkingNative(getEnableThinking(context))
                 setSamplingTemperatureNative(getSamplingTemperature(context))
+                setDory2NumLoopsNative(
+                    if (modelInfo.isLoopedRecurrent) ModelPrefsStore.getDory2NumLoops(context) else 0
+                )
                 syncResidualProjectionForModelLocked(modelInfo)
                 withNativeTimeout("load model", LOAD_TIMEOUT_SECONDS) {
                     load(pathToModel, expertsPath, effectiveBudgetMb, requestedContextSize)

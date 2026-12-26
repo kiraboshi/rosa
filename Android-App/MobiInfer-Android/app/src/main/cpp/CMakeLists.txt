@@ -80,6 +80,7 @@ if(NOT DEFINED LLAMA_INSTALL_VERSION)
 endif()
 
 add_library(${CMAKE_PROJECT_NAME} SHARED
+        dense_slot_runtime.cpp
         llama_jni.cpp
         moe_kvsnap.cpp
         moe_runtime.cpp
