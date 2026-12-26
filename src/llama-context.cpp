@@ -2817,6 +2817,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
     }
 
     struct kv_stream_cb_ctx {
+        llama_graph_observer *           observer = nullptr;
         llama_kv_cache *                 kv      = nullptr;
         ggml_backend_sched_eval_callback prev_cb = nullptr;
         void *                           prev_ud = nullptr;
@@ -2924,6 +2925,12 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
                 }
             }
         }
+        if (ctx && ctx->observer && t && ctx->observer->wants(*t)) {
+            if (!ask) {
+                ctx->observer->read(*t);
+            }
+            return true;
+        }
         return finish_answer(ctx && ctx->prev_cb ? ctx->prev_cb(t, ask, ctx->prev_ud) : false);
     };
 
@@ -2961,9 +2968,24 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
     // callback is active (wrapping an absent callback would force ggml to sync).
     auto * step = moe_slots ? moe_step_ledger.begin() : nullptr;
     GGML_ASSERT(!moe_slots || step != nullptr);
-    kv_stream_cb_ctx stream_cb_ctx{ streaming ? stream_kv : nullptr, active_cb, active_cb_ud, step };
+    // Preserve user callbacks and the automatic Q4 fence. The fence never
+    // requests a node. The observer only sees nodes not handled by KV streaming.
+    struct observation_guard {
+        llama_graph_observer * observer = nullptr;
+        bool success = false;
+        ~observation_guard() {
+            if (observer) {
+                observer->end(success);
+            }
+        }
+    } observation;
+    if (graph_observer && gtype == LLM_GRAPH_TYPE_DEFAULT && ubatch.n_seqs_unq == 1 &&
+            (!active_cb || active_cb == q4_target_split_fence) && graph_observer->begin()) {
+        observation.observer = graph_observer.get();
+    }
+    kv_stream_cb_ctx stream_cb_ctx{ observation.observer, streaming ? stream_kv : nullptr, active_cb, active_cb_ud, step };
     kv_stream_hook_guard stream_guard;
-    if (streaming || (step && active_cb)) {
+    if (observation.observer || streaming || (step && active_cb)) {
         stream_guard.install(sched.get(), stream_cb_ctx.kv, kv_stream_eval_cb, &stream_cb_ctx, active_cb, active_cb_ud);
     } else if (q4_fence_override) {
         ggml_backend_sched_set_eval_callback(sched.get(), active_cb, active_cb_ud);
@@ -3071,6 +3093,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         return nullptr;
     }
 
+    observation.success = true;
     if (mctx) {
         mctx->on_compute_success();
     }
@@ -8029,6 +8052,10 @@ bool llama_context_kv_ensure_resident(llama_context * ctx) {
 
 void llama_set_embeddings(llama_context * ctx, bool embeddings) {
     ctx->set_embeddings(embeddings);
+}
+
+void llama_set_graph_observer(llama_context * ctx, std::shared_ptr<llama_graph_observer> observer) {
+    ctx->graph_observer = std::move(observer);
 }
 
 void llama_set_embeddings_masked(llama_context * ctx, bool value) {

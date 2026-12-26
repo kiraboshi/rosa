@@ -11,6 +11,7 @@ import com.mobiinfer.demo.monitor.CallLog
 import com.mobiinfer.demo.monitor.DecodeMeter
 import com.mobiinfer.demo.monitor.ModelRef
 import com.mobiinfer.demo.monitor.MoeWindowStats
+import com.mobiinfer.demo.monitor.NeuronProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -1875,6 +1876,17 @@ class LlamaEngine private constructor(
      * nothing and the model lost the conversation (and the tool instructions).
      */
     val isReady: Boolean get() = _state.value is LlamaState.ModelReady
+
+    // Keep the loaded model alive for both private lab contexts. This dispatcher
+    // also serializes chat, model replacement, and teardown of the direct engine.
+    internal suspend fun runNeuronLab(session: Long, prompt: String, edits: IntArray): Any {
+        check(isReady) { "busy" }
+        return withContext(llamaDispatcher) {
+            check(nativeLoaded && !_nativeCallTimedOut && isReady && !loadedModelIsMoe &&
+                session != 0L && NeuronProbe.session() == session) { "unavailable" }
+            NeuronProbe.nativeLab(session, prompt.toByteArray(Charsets.UTF_8), edits)
+        }
+    }
 
     @Volatile
     private var _cancelGeneration = false

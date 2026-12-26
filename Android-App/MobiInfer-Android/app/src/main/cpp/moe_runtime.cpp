@@ -1,6 +1,7 @@
 #include "moe_runtime.h"
 #include "local_api_status.h"
 #include "local_api_telemetry.h"
+#include "neuron_capture.h"
 #include "moe_kvsnap.h"
 #include "moe_pressure_bridge.h"
 #include "android_env_guard.h"
@@ -2885,6 +2886,7 @@ bool MoeRuntime::start() {
         }
     }
     llama_context * loaded_ctx = impl->server->get_llama_context();
+    mobiinfer::attach_neuron_capture(loaded_ctx);
     auto & pressure = mobiinfer::pressure_controller();
     pressure.apply_kv_offload_dir(loaded_ctx);
     if (impl->kv_streaming_upfront && loaded_ctx) {

@@ -68,3 +68,24 @@ Run host JVM tests from `Android-App/MobiInfer-Android` with `./gradlew :app:tes
 | Skills, plugins and prompts | [Extensions](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent/extend) |
 | Panels and the wide-screen layout | [Panel tools](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent/ui) · [Stage and dashboard](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/monitor) |
 | Local model integration | [Native bridge](MobiInfer-Android/app/src/main/cpp) · [Gradle configuration](MobiInfer-Android/app/build.gradle.kts) |
+
+## Inspect feed-forward neurons
+
+Load a local model, tap the engine status pill in chat, and choose **Neuron analysis → Capture step**. If the model is idle, close the dashboard, send a local message and reopen it. The next single-sequence inference step on the main model supplies the sample. A prompt batch, speculative verification or a local API request can supply that step, so the sample may differ from the last token displayed in chat.
+
+Choose a layer and, where available, a routed slot. The dashboard shows the last token row of each supported gated activation before the down projection. The bars rank up to eight nonzero values by magnitude. Negative values extend left, positive values right. Enter a zero-based neuron index to see its signed value. RMS includes zeros and excludes non-finite values. A slot is a routing position for that row and can refer to a different expert on another step.
+
+Capture may briefly slow inference. It keeps one snapshot in memory, capped at 4 MiB, with no prompt text. **Clear** discards the displayed snapshot. Capture requires a native build with the observer and a model that exposes supported SwiGLU, GEGLU or ReGLU tensors. Online models cannot supply these activations.
+
+### Neuron Laboratory
+
+With the local model idle, open **Neuron analysis → Neuron Laboratory**. Enter a short completion prompt such as `The capital of France is` and tap **Inspect prompt**. The lab accepts up to 64 tokens including any automatic special tokens. It uses the raw text without a chat template, conversation history, images or tools.
+
+1. Select a layer and, when present, a routed slot. Tap a ranked neuron or enter its index.
+2. Choose **Disconnect** (zero), **Attenuate** (half), **Amplify** (double) or **Invert** (reverse the sign), then tap **Set change**. Add up to eight changes. Setting the same neuron again replaces its previous setting.
+3. Tap **Compare both runs**. Each run starts with a fresh context and the same weights. The modified run changes the selected activations before the down projection on the **last prompt token only**. Earlier prompt tokens and subsequent decoding steps receive no direct intervention. If a selected slot routes to a different expert between runs, try changing just one layer.
+4. Use **Restore** to remove one change or **Restore all** to clear the plan. Editing the prompt or leaving the lab clears the experiment.
+
+Both runs continue greedily for up to eight tokens. Identical text can still hide a shift in next-token probabilities. The table includes both winning tokens and the largest probability changes. Total variation distance measures the shift across the entire vocabulary, from 0% for identical distributions to 100% for disjoint ones. Layer bars show the root-mean-square difference in the last prompt row of available block outputs, scaled to the largest difference. These are measurements for this prompt, not a general interpretation of a neuron.
+
+The lab runs on the local direct engine and uses the loaded weights without modifying the model file or the chat cache. The server runtime with streamed expert weights supports live capture only. Experiments occupy the inference worker until they finish.

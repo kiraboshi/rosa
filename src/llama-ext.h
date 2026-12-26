@@ -7,6 +7,19 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
+
+// Optional, single-sequence observation of one target graph at a time. Install
+// before decoding. Only a successful begin() forces synchronous evaluation.
+struct llama_graph_observer {
+    virtual ~llama_graph_observer() = default;
+    virtual bool begin() noexcept = 0;
+    virtual bool wants(const ggml_tensor & t) const noexcept = 0;
+    virtual void read(const ggml_tensor & t) noexcept = 0;
+    virtual void end(bool success) noexcept = 0;
+};
+
+LLAMA_API void llama_set_graph_observer(llama_context * ctx, std::shared_ptr<llama_graph_observer> observer);
 
 // Reserve a new compute graph. It is valid until the next call to llama_graph_reserve.
 LLAMA_API struct ggml_cgraph * llama_graph_reserve(
