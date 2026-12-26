@@ -1222,4 +1222,7 @@
     <string name="agent_access_open_notifications">開啟通知存取權設定</string>
     <string name="agent_listener_label">Rosa 智慧代理通知</string>
     <string name="tool_panel_replaced">此面板已被下方的新面板取代。</string>
+    <string name="model_desc_dory2_4b_q4km">NVIDIA Dory 2.0 4B 迴圈混合推理模型（Q4_K_M，約 2.7 GB）：支援 1–4 輪彈性潛迴圈與末輪共享 KV 快取；適合輕量通用推理或高品質決策模型。</string>
+    <string name="model_desc_qwen3_1_7b_decision">Qwen3-1.7B 快速決策與路由分類模型（Q4_K_M，約 1.3 GB）：常駐 ARM CPU KleidiAI，無需爭搶 NPU 即可於執行中並發決策。</string>
+    <string name="model_desc_qwen3_0_6b_decision">Qwen3-0.6B 超輕量決策分類模型（Q8_0，約 640 MB）：極低記憶體佔用，適合 8–12 GB 裝置常駐路由與規則判定。</string>
 </resources>

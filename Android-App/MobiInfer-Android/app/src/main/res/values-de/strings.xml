@@ -1166,4 +1166,7 @@
     <string name="agent_access_open_notifications">Benachrichtigungszugriff öffnen</string>
     <string name="agent_listener_label">Rosa-Agentenbenachrichtigungen</string>
     <string name="tool_panel_replaced">Dieses Panel wurde unten durch ein neueres ersetzt.</string>
+    <string name="model_desc_dory2_4b_q4km">NVIDIA Dory 2.0 4B Hybrid-Reasoning-Modell mit Schleifen (Q4_K_M, ~2,7 GB): elastische 1–4 Latentschleifen mit flachem Last-Loop-KV-Cache; starkes kompaktes Allgemein- oder Entscheidungsmodell.</string>
+    <string name="model_desc_qwen3_1_7b_decision">Qwen3-1.7B schnelles Entscheidungs- und Routing-Modell (Q4_K_M, ~1,3 GB): bleibt resident auf ARM-CPU KleidiAI für gleichzeitige Bewertungen ohne NPU-Konflikt.</string>
+    <string name="model_desc_qwen3_0_6b_decision">Qwen3-0.6B ultraleichtes Entscheidungsmodell (Q8_0, ~640 MB): minimaler RAM-Bedarf für dauerhaft residentes Routing und Regelprüfungen auf 8–12-GB-Geräten.</string>
 </resources>

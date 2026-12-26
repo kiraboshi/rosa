@@ -2269,16 +2269,16 @@ class LlamaEngine private constructor(
 
     private external fun consumeHtpLoadRejection(): Boolean
 
-    internal external fun setCoResidentReservedMbNative(reservedMb: Int)
-    internal external fun setDory2NumLoopsNative(loops: Int)
-    internal external fun openAuxSlotNative(
+    private external fun setCoResidentReservedMbNative(reservedMb: Int)
+    private external fun setDory2NumLoopsNative(loops: Int)
+    private external fun openAuxSlotNative(
         modelPath: String,
         backendMode: Int,
         nCtx: Int,
         nThreads: Int,
         kvOverridesJson: String?,
     ): Long
-    internal external fun runAuxCompletionNative(
+    private external fun runAuxCompletionNative(
         handle: Long,
         systemPrompt: String,
         userPrompt: String,
@@ -2286,10 +2286,10 @@ class LlamaEngine private constructor(
         temperature: Float,
         enableThinking: Boolean,
     ): String
-    internal external fun closeAuxSlotNative(handle: Long): Boolean
-    internal external fun closeAllAuxSlotsNative()
-    internal external fun getAuxSlotStatsNative(handle: Long): String
-    internal external fun getTotalAuxSlotRamMbNative(): Int
+    private external fun closeAuxSlotNative(handle: Long): Boolean
+    private external fun closeAllAuxSlotsNative()
+    private external fun getAuxSlotStatsNative(handle: Long): String
+    private external fun getTotalAuxSlotRamMbNative(): Int
 
     /**
      * Production [ModelOrchestrator.SlotDriver] backed by this [LlamaEngine]'s native
