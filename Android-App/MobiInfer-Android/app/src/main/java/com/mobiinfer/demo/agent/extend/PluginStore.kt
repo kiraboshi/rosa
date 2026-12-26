@@ -116,10 +116,13 @@ class PluginStore(val directory: File) {
     private fun keepVersion(folder: File, source: String) {
         val versions = File(folder, VERSIONS)
         if (!versions.isDirectory && !versions.mkdirs()) throw IOException("The versions folder for \"${folder.name}\" could not be made")
-        // The same instant twice in a row still sorts after what was kept before.
-        val stamp = System.currentTimeMillis().toString().padStart(16, '0')
-        replace(File(versions, "$stamp-${versions(versions).size}.js"), source)
-        versions(versions).dropLast(KEEP_VERSIONS).forEach { it.delete() }
+        // Advance past the last saved stamp even on rapid updates or a clock rollback.
+        // Older stores used <stamp>-<count>.js.
+        val history = versions(folder)
+        val last = history.lastOrNull()?.nameWithoutExtension?.substringBefore('-')?.toLongOrNull() ?: 0L
+        val stamp = maxOf(System.currentTimeMillis(), last + 1).toString().padStart(16, '0')
+        replace(File(versions, "$stamp.js"), source)
+        history.dropLast(KEEP_VERSIONS - 1).forEach { it.delete() }
     }
 
     /** Written beside the file first, then moved into its place; what was there is gone only once the new text exists. */
