@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /**
@@ -29,7 +30,8 @@ class LogRingBuffer(
     private var totalBytes = 0
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
-    fun append(tag: String, message: String) {
+    /** Writes the line and returns it as it is kept: redacted, on one line, and no longer than the ring takes. */
+    fun append(tag: String, message: String): String {
         val cleanTag = tag.trim().ifEmpty { "runtime" }
         val redacted = RuntimeLogBuffer.redactSensitive(message)
             .replace("\r\n", " ")
@@ -44,6 +46,7 @@ class LogRingBuffer(
             entries.addLast(Entry(boundedLine, byteCount))
             totalBytes += byteCount
             evictLocked()
+            return boundedLine
         }
     }
 
@@ -129,6 +132,11 @@ object RuntimeLogBuffer {
         """\b(sk-[A-Za-z0-9_-]{8,})\b"""
     )
 
+    /** The control endpoint's token, wherever it turns up: it opens the whole app, so it is never in a log. */
+    private val CONTROL_TOKEN_REGEX = Regex(
+        """\bmctl-[0-9a-fA-F]{16,}\b"""
+    )
+
     private val NOISY_LOGCAT_MARKERS = listOf(
         "adsprpc",
         "FastRPC",
@@ -141,8 +149,21 @@ object RuntimeLogBuffer {
 
     private val ring = LogRingBuffer()
 
+    private val lineListeners = CopyOnWriteArrayList<(String) -> Unit>()
+
     fun log(tag: String, message: String) {
-        ring.append(tag, message)
+        val line = ring.append(tag, message)
+        // A listener that throws is dropped rather than allowed to break what happened to be logging.
+        for (listener in lineListeners) runCatching { listener(line) }
+    }
+
+    /** Told each line as it is written, redacted as the ring keeps it; the control endpoint's live stream is. */
+    fun addLineListener(listener: (String) -> Unit) {
+        lineListeners += listener
+    }
+
+    fun removeLineListener(listener: (String) -> Unit) {
+        lineListeners -= listener
     }
 
     fun snapshotLines(): List<String> = ring.snapshotLines()
@@ -160,6 +181,7 @@ object RuntimeLogBuffer {
         out = API_KEY_HEADER_REGEX.replace(out) { "${it.groupValues[1]}[REDACTED]" }
         out = API_KEY_PARAM_REGEX.replace(out) { "${it.groupValues[1]}[REDACTED]" }
         out = SK_TOKEN_REGEX.replace(out, "sk-[REDACTED]")
+        out = CONTROL_TOKEN_REGEX.replace(out, "mctl-[REDACTED]")
         return out
     }
 

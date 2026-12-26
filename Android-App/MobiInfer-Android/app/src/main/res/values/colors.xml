@@ -68,4 +68,7 @@
     <color name="monitor_badge_err_bg">#FFFEE2E2</color>
     <color name="monitor_badge_err_text">#FFB91C1C</color>
     <color name="monitor_sheet_handle">#FFD5D8E2</color>
+
+    <!-- What the chat behind the engine dashboard's shade is dimmed with. -->
+    <color name="engine_shade_scrim">#66000000</color>
 </resources>

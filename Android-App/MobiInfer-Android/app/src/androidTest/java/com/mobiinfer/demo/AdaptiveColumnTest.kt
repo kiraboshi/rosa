@@ -44,19 +44,27 @@ class AdaptiveColumnTest {
             val input = chat.findViewById<View>(R.id.card_input_bar)
             val initialPadding = input.paddingLeft
             val density = context.resources.displayMetrics.density
+            val smallest = context.resources.configuration.smallestScreenWidthDp
             fun px(dp: Int) = (dp * density).roundToInt()
             fun exact(value: Int) = View.MeasureSpec.makeMeasureSpec(value, View.MeasureSpec.EXACTLY)
+            // Only the chat's column makes room for the stage, and only on a screen wide enough for both.
+            main.roomForStage = true
             for ((w, h) in listOf(360 to 800, 960 to 680, 760 to 520, 320 to 480, 412 to 820)) {
                 val width = px(w)
                 for (root in listOf(chat, settings)) {
                     root.measure(exact(width), exact(px(h)))
                     root.layout(0, 0, width, px(h))
                 }
-                for ((column, max) in listOf(main to 640, manager to 720)) {
-                    val expected = ((width - px(max)) / 2).coerceAtLeast(0)
-                    assertEquals(expected, column.paddingLeft)
-                    assertEquals(expected, column.paddingRight)
-                }
+                // With a stage beside it the chat column may be 720 dp wide, and is centred in what the stage leaves.
+                val stage = px(AdaptiveColumnLayout.stageWidthDp(w, smallest))
+                val cap = px(if (stage > 0) AdaptiveColumnLayout.WIDE_MAX_WIDTH_DP else 640)
+                val expected = ((width - stage - cap) / 2).coerceAtLeast(0)
+                assertEquals(expected, main.paddingLeft)
+                assertEquals(expected + stage, main.paddingRight)
+                // A settings screen stays a centred column, whatever the screen is.
+                val centred = ((width - px(720)) / 2).coerceAtLeast(0)
+                assertEquals(centred, manager.paddingLeft)
+                assertEquals(centred, manager.paddingRight)
                 assertEquals(initialPadding, input.paddingLeft)
                 assertEquals(input.width, chat.findViewById<View>(R.id.recycler_chat).width)
                 assertEquals(input.width, chat.findViewById<View>(R.id.appBarLayout).width)

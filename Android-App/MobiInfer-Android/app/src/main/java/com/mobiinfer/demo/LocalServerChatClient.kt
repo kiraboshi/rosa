@@ -85,6 +85,12 @@ object LocalServerChatClient {
         data class Assistant(
             val content: String? = null,
             val toolCalls: List<ToolCall> = emptyList(),
+            /**
+             * What the model reasoned in this turn. The loopback server is not
+             * sent it; an online model that was offered tools must get it back
+             * with every later turn, or refuses the request.
+             */
+            val reasoningContent: String? = null,
         ) : ChatMessage() {
             override val role: String = "assistant"
         }
@@ -142,6 +148,8 @@ object LocalServerChatClient {
         val completionTokens: Int = 0,
         val totalTokens: Int = 0,
         val cachedTokens: Int = 0,
+        /** The part of the completion spent thinking; an online model reports it, the loopback one does not. */
+        val reasoningTokens: Int = 0,
     )
 
     sealed class StreamEvent {
@@ -169,6 +177,10 @@ object LocalServerChatClient {
             val toolCalls: List<ToolCall> = emptyList(),
             val timings: ServerTimings? = null,
             val usage: ServerUsage? = null,
+            /** The model that answered, by name; set by whoever routed the call. */
+            val model: String? = null,
+            /** Something to show with the answer, such as that another model was asked first. */
+            val note: String? = null,
         ) : StreamEvent()
     }
 
@@ -682,11 +694,14 @@ object LocalServerChatClient {
 
             (root["usage"] as? Map<*, *>)?.let { u ->
                 val details = u["prompt_tokens_details"] as? Map<*, *>
+                val completion = u["completion_tokens_details"] as? Map<*, *>
                 usage = ServerUsage(
                     promptTokens = u["prompt_tokens"].asIntOrDefault(0),
                     completionTokens = u["completion_tokens"].asIntOrDefault(0),
                     totalTokens = u["total_tokens"].asIntOrDefault(0),
-                    cachedTokens = details?.get("cached_tokens").asIntOrDefault(0),
+                    // The OpenAI shape, else DeepSeek's own count of what the prefix cache held.
+                    cachedTokens = details?.get("cached_tokens").asIntOrDefault(u["prompt_cache_hit_tokens"].asIntOrDefault(0)),
+                    reasoningTokens = completion?.get("reasoning_tokens").asIntOrDefault(0),
                 )
             }
 

@@ -6,8 +6,11 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,9 +18,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.text.InputFilter
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -33,18 +40,32 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
+import com.mobiinfer.demo.agent.AgentRuntimeProvider
+import com.mobiinfer.demo.agent.device.AgentAccessActivity
+import com.mobiinfer.demo.agent.decision.DecisionSettings
+import com.mobiinfer.demo.agent.decision.DecisionStore
+import com.mobiinfer.demo.agent.online.OnlineChatSource
+import com.mobiinfer.demo.agent.online.OnlineSettings
+import com.mobiinfer.demo.agent.online.Thinking
+import com.mobiinfer.demo.agent.secrets.SecretNames
+import com.mobiinfer.demo.agent.secrets.Secrets
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
+import com.mobiinfer.demo.control.ControlSettings
+import com.mobiinfer.demo.control.ControlController
+import com.mobiinfer.demo.control.ControlToken
+import com.mobiinfer.demo.control.WindowTracking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -137,12 +158,28 @@ class ModelManagerActivity : AppCompatActivity() {
             }
         }
 
+    /** Back from the phone's "Appear on top" page: the bubble starts if it was granted. */
+    private val overlayPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshAssistantBubble() }
+
     private val localeSync = LocaleSyncDelegate()
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         if (localeSync.onConfigurationChanged(this)) return
         updateWindowOrientation(newConfig)
+    }
+
+    // While the control endpoint is on, the inflater this screen hands out
+    // notes its dialogs, so the endpoint can list and tap them (WindowTracking).
+    override fun getSystemService(name: String): Any? {
+        val given = super.getSystemService(name)
+        return if (Context.LAYOUT_INFLATER_SERVICE == name && ControlController.isRunning) {
+            // While the control endpoint is on, the inflater this screen hands out notes the dialogs made for it.
+            WindowTracking.inflateThrough(this, given as? LayoutInflater)
+        } else {
+            given
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -213,6 +250,11 @@ class ModelManagerActivity : AppCompatActivity() {
         engine = LlamaEngine.getInstance(applicationContext)
 
         setupLocalApiSettings()
+        setupWebSearchKey()
+        setupOnlineModel()
+        setupDecisions()
+        setupControlSettings()
+        setupSecrets()
         setupModelList()
         setupOrphanedModelStorage()
         setupVisionResolution()
@@ -223,6 +265,8 @@ class ModelManagerActivity : AppCompatActivity() {
         setupContextSize()
         setupSamplingTemperature()
         setupKvSnapshots()
+        setupBackgroundRun()
+        setupAssistantBubble()
         setupImageParameters()
         setupImageApiSettings()
         setupAdvancedAccordion()
@@ -258,6 +302,156 @@ class ModelManagerActivity : AppCompatActivity() {
             findViewById<MaterialButtonToggleGroup>(R.id.toggle_config_mode).check(R.id.btn_mode_image)
             applyMode(persist = true)
         }
+    }
+
+    // The control endpoint's card: its switch, port and token, and how a computer reaches it.
+    private var updatingControlSwitch = false
+    private var controlBusy = false
+    private var controlTokenShown = false
+
+    private fun setupControlSettings() {
+        val panel = findViewById<View>(R.id.settings_control_panel)
+        val switch = findViewById<MaterialSwitch>(R.id.switch_control)
+        val portField = findViewById<EditText>(R.id.control_port)
+        val details = findViewById<TextView>(R.id.control_connect_details)
+        portField.setText(ControlSettings.port(ModelPrefsStore.prefs(this)).toString())
+        switch.setOnCheckedChangeListener { _, enabled ->
+            if (!updatingControlSwitch && !controlBusy) onControlSwitchToggled(enabled)
+        }
+        findViewById<View>(R.id.settings_control).setOnClickListener {
+            panel.isVisible = !panel.isVisible
+            findViewById<View>(R.id.settings_control_arrow).rotation = if (panel.isVisible) 180f else 0f
+            if (panel.isVisible) renderControl(ControlController.info.value)
+        }
+        findViewById<View>(R.id.control_show).setOnClickListener {
+            controlTokenShown = !controlTokenShown
+            renderControl(ControlController.info.value)
+        }
+        findViewById<View>(R.id.control_copy_token).setOnClickListener {
+            val token = ControlSettings.token(ModelPrefsStore.prefs(this))
+            if (token != null) {
+                val copied = copyLocalApiTextToClipboard(label = "Control token", content = token, sensitive = true)
+                Toast.makeText(this, if (copied) R.string.control_copied else R.string.local_api_config_copy_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+        findViewById<View>(R.id.control_rotate).setOnClickListener {
+            ControlController.rotateToken(applicationContext)
+            controlTokenShown = false
+            renderControl(ControlController.info.value)
+            RuntimeLogBuffer.log("control", "The token was replaced")
+            Toast.makeText(this, R.string.control_rotated, Toast.LENGTH_LONG).show()
+        }
+        findViewById<View>(R.id.control_copy_address).setOnClickListener {
+            val info = ControlController.info.value
+            if (info.running) {
+                val copied = copyLocalApiTextToClipboard(
+                    label = "Control endpoint",
+                    content = "http://${info.bindHost}:${info.port}",
+                    sensitive = false,
+                )
+                Toast.makeText(
+                    this,
+                    if (copied) R.string.local_api_address_copied else R.string.local_api_config_copy_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        findViewById<View>(R.id.control_connect_computer).setOnClickListener {
+            details.isVisible = !details.isVisible
+        }
+        portField.setOnFocusChangeListener { _, focused -> if (!focused) saveControlPort() }
+        portField.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                saveControlPort()
+                true
+            } else {
+                false
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ControlController.info.collect { renderControl(it) }
+            }
+        }
+        renderControl(ControlController.info.value)
+    }
+
+    /** The port as typed, when it can be used; otherwise the one there was, and why not. */
+    private fun saveControlPort() {
+        val portField = findViewById<EditText>(R.id.control_port)
+        val typed = portField.text.toString().trim().toIntOrNull()
+        val problem = if (typed == null) {
+            ControlSettings.PortProblem.RANGE
+        } else {
+            ControlSettings.problem(typed, LlamaEngine.getLocalApiPort(this), ModelPrefsStore.getImageApiPort(this))
+        }
+        if (problem != null || typed == null) {
+            Toast.makeText(this, R.string.control_port_bad, Toast.LENGTH_SHORT).show()
+            portField.setText(ControlSettings.port(ModelPrefsStore.prefs(this)).toString())
+            return
+        }
+        if (typed == ControlSettings.port(ModelPrefsStore.prefs(this))) return
+        ControlSettings.setPort(ModelPrefsStore.prefs(this), typed)
+        // A port changed while the endpoint is on is a port it has to listen on now.
+        if (ControlController.isRunning && !controlBusy) {
+            controlBusy = true
+            lifecycleScope.launch {
+                try {
+                    ControlController.restart(applicationContext)?.let { Toast.makeText(this@ModelManagerActivity, it, Toast.LENGTH_LONG).show() }
+                } finally {
+                    controlBusy = false
+                    renderControl(ControlController.info.value)
+                }
+            }
+        }
+    }
+
+    private fun onControlSwitchToggled(enabled: Boolean) {
+        if (controlBusy) return
+        controlBusy = true
+        findViewById<MaterialSwitch>(R.id.switch_control).isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val problem = ControlController.setEnabled(applicationContext, enabled)
+                if (problem != null) {
+                    Toast.makeText(this@ModelManagerActivity, problem, Toast.LENGTH_LONG).show()
+                    updatingControlSwitch = true
+                    findViewById<MaterialSwitch>(R.id.switch_control).isChecked = false
+                    updatingControlSwitch = false
+                }
+            } finally {
+                controlBusy = false
+                if (!isDestroyed && !isFinishing) {
+                    findViewById<MaterialSwitch>(R.id.switch_control).isEnabled = true
+                    renderControl(ControlController.info.value)
+                }
+            }
+        }
+    }
+
+    private fun renderControl(info: ControlController.Info) {
+        if (controlBusy) return
+        updatingControlSwitch = true
+        findViewById<MaterialSwitch>(R.id.switch_control).isChecked = info.running
+        updatingControlSwitch = false
+        findViewById<TextView>(R.id.settings_control_state).text =
+            getString(if (info.running) R.string.control_state_running else R.string.control_state_stopped)
+        findViewById<View>(R.id.settings_control_dot).alpha = if (info.running) 1f else 0.35f
+        val address = findViewById<TextView>(R.id.control_address)
+        address.isVisible = info.running
+        address.text = "http://${info.bindHost}:${info.port}"
+        findViewById<View>(R.id.control_copy_address).isVisible = info.running
+        findViewById<View>(R.id.control_connect_computer).isVisible = info.running
+        findViewById<TextView>(R.id.control_connect_details).text = getString(R.string.control_connect_details, info.port)
+        val token = ControlSettings.token(ModelPrefsStore.prefs(this))
+        findViewById<TextView>(R.id.control_token).text = when {
+            token == null -> getString(R.string.control_token_none)
+            controlTokenShown -> token
+            else -> "${ControlToken.PREFIX}…${ControlToken.hint(token)}"
+        }
+        findViewById<TextView>(R.id.control_show).setText(if (controlTokenShown) R.string.control_hide else R.string.control_show)
+        findViewById<View>(R.id.control_copy_token).isVisible = token != null
+        findViewById<View>(R.id.control_rotate).isVisible = token != null
     }
 
     private fun setupImageApiSettings() {
@@ -2388,6 +2582,427 @@ class ModelManagerActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupBackgroundRun() {
+        val toggle = findViewById<MaterialSwitch>(R.id.switch_background_run)
+        toggle.isChecked = LlamaEngine.isBackgroundRunEnabled(this)
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            LlamaEngine.setBackgroundRunEnabled(this, enabled)
+        }
+        findViewById<View>(R.id.btn_background_run_notifications).setOnClickListener {
+            try {
+                localApiNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to request POST_NOTIFICATIONS for background runs: ${e.message}")
+            }
+        }
+        refreshBackgroundRunNotificationHint()
+    }
+
+    /**
+     * The assistant's bubble. It needs the phone's own permission to appear
+     * over other apps: the first switch-on opens that page, and the bubble
+     * comes up once the user returns with it granted.
+     */
+    private fun setupAssistantBubble() {
+        // The stored state first: only a change from here on is the user's doing.
+        val toggle = findViewById<MaterialSwitch>(R.id.switch_assistant_bubble)
+        toggle.isChecked = ModelPrefsStore.isAssistantBubbleEnabled(this)
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            ModelPrefsStore.setAssistantBubbleEnabled(this, enabled)
+            if (enabled && !Settings.canDrawOverlays(this)) {
+                openOverlayPermission()
+            } else {
+                AssistantBubbleService.sync(this)
+            }
+            refreshAssistantBubble()
+        }
+        findViewById<View>(R.id.btn_assistant_bubble_overlay).setOnClickListener { openOverlayPermission() }
+        refreshAssistantBubble()
+    }
+
+    private fun openOverlayPermission() {
+        val page = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+        try {
+            overlayPermissionLauncher.launch(page)
+        } catch (e: ActivityNotFoundException) {
+            // Not every build has the page for one app; the list of apps will do.
+            overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open the overlay permission page: ${e.message}")
+        }
+    }
+
+    private fun refreshAssistantBubble() {
+        val allowed = Settings.canDrawOverlays(this)
+        findViewById<View>(R.id.layout_assistant_bubble_overlay).visibility =
+            if (allowed) View.GONE else View.VISIBLE
+        if (allowed && ModelPrefsStore.isAssistantBubbleEnabled(this)) AssistantBubbleService.sync(this)
+    }
+
+    /**
+     * Secrets for plugins. The value field is for typing one only, as the key
+     * fields are: it is taken from the screen at once, sealed, and the field is
+     * emptied before the first byte is written. A saved value is never put back
+     * on screen, its text is not kept as view state, and nothing here logs it;
+     * the names are listed, which is all a plugin or the agent is ever told of
+     * them. The store is read and written off the main thread: the first use
+     * makes the key in the phone's keystore.
+     */
+    private fun setupSecrets() {
+        val store = Secrets.store(this)
+        val nameField = findViewById<TextInputEditText>(R.id.et_secret_name)
+        val valueField = findViewById<TextInputEditText>(R.id.et_secret_value)
+        val state = findViewById<TextView>(R.id.tv_secrets_state)
+        val rows = findViewById<LinearLayout>(R.id.layout_secret_rows)
+        val save = findViewById<MaterialButton>(R.id.btn_secret_save)
+        nameField.filters = arrayOf(InputFilter.LengthFilter(SecretNames.MAX))
+
+        fun savedNames(): List<String> = runCatching { store.names() }.getOrDefault(emptyList())
+
+        fun refresh(): Job = lifecycleScope.launch(Dispatchers.IO) {
+            val names = savedNames()
+            val unreadable = runCatching { store.unreadable() }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) {
+                if (isDestroyed || isFinishing) return@withContext
+                state.text = if (names.isEmpty()) {
+                    getString(R.string.secrets_state_none)
+                } else {
+                    getString(R.string.secrets_state_count, names.size) +
+                        unreadable.joinToString("") { "\n" + getString(R.string.secrets_state_unreadable, it) }
+                }
+                rows.removeAllViews()
+                for (named in names) {
+                    val row = layoutInflater.inflate(R.layout.item_secret, rows, false)
+                    row.findViewById<TextView>(R.id.tv_secret_name).text = named
+                    row.findViewById<View>(R.id.btn_secret_remove).setOnClickListener {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            store.remove(named)
+                            refresh()
+                        }
+                    }
+                    rows.addView(row)
+                }
+                save.isEnabled = valueField.text?.isNotBlank() == true
+            }
+        }
+
+        fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+        valueField.doAfterTextChanged { save.isEnabled = valueField.text?.isNotBlank() == true }
+        save.setOnClickListener {
+            val typed = valueField.text?.toString()
+            if (typed.isNullOrBlank()) return@setOnClickListener
+            val named = nameField.text?.toString()?.trim()?.lowercase().orEmpty()
+            if (!SecretNames.isName(named)) {
+                say(getString(R.string.secrets_bad_name))
+                return@setOnClickListener
+            }
+            // Off the screen before anything is written, so that a failure leaves no trace of the value in the view.
+            valueField.text = null
+            nameField.text = null
+            lifecycleScope.launch(Dispatchers.IO) {
+                val said = try {
+                    val replaced = named in savedNames()
+                    store.put(named, typed)
+                    getString(if (replaced) R.string.secrets_replaced else R.string.secrets_saved, named)
+                } catch (e: Exception) {
+                    // The class only: a message from the keystore could echo what it was given.
+                    Log.w(TAG, "A secret could not be saved: ${e.javaClass.simpleName}")
+                    getString(R.string.secrets_keystore_failed)
+                }
+                withContext(Dispatchers.Main) {
+                    if (!isDestroyed && !isFinishing) say(said)
+                }
+                refresh()
+            }
+        }
+        refresh()
+    }
+
+    /**
+     * The Brave Search key the agent's web search uses. The field is for typing
+     * a new key only: the saved one is shown as a state and never put back on
+     * screen, its text is not kept as view state, and nothing here logs it.
+     */
+    private fun setupWebSearchKey() {
+        val field = findViewById<TextInputEditText>(R.id.et_brave_key)
+        val status = findViewById<TextView>(R.id.tv_brave_key_status)
+        val remove = findViewById<MaterialButton>(R.id.btn_brave_key_remove)
+        val test = findViewById<MaterialButton>(R.id.btn_brave_key_test)
+
+        fun refresh() {
+            val present = ModelPrefsStore.getBraveApiKey(this) != null
+            status.visibility = if (present) View.VISIBLE else View.GONE
+            remove.isEnabled = present
+            // There is something to try when a key is saved or one is typed.
+            test.isEnabled = present || field.text?.isNotBlank() == true
+        }
+        field.doAfterTextChanged { test.isEnabled = true }
+        findViewById<View>(R.id.btn_agent_access).setOnClickListener {
+            startActivity(Intent(this, AgentAccessActivity::class.java))
+        }
+        findViewById<View>(R.id.btn_brave_key_save).setOnClickListener {
+            val typed = field.text?.toString()
+            if (typed.isNullOrBlank()) return@setOnClickListener
+            ModelPrefsStore.setBraveApiKey(this, typed)
+            field.text = null
+            refresh()
+        }
+        remove.setOnClickListener {
+            ModelPrefsStore.setBraveApiKey(this, null)
+            field.text = null
+            refresh()
+        }
+        test.setOnClickListener {
+            val typed = field.text?.toString()?.trim().orEmpty()
+            val key = typed.ifEmpty { ModelPrefsStore.getBraveApiKey(this) } ?: return@setOnClickListener
+            test.isEnabled = false
+            lifecycleScope.launch {
+                val failure = AgentRuntimeProvider.checkSearchKey(this@ModelManagerActivity, key)
+                if (isDestroyed || isFinishing) return@launch
+                test.isEnabled = true
+                Toast.makeText(
+                    this@ModelManagerActivity,
+                    if (failure == null) getString(R.string.brave_key_test_ok) else getString(R.string.brave_key_test_failed, failure),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        refresh()
+    }
+
+    /**
+     * The online model: its key, where it is called, and how. The key field is
+     * for typing a new one only, as the web search key's is. The address and the
+     * model are saved as they are typed; every turn reads them afresh.
+     */
+    private fun setupOnlineModel() {
+        val prefs = ModelPrefsStore.prefs(this)
+        val field = findViewById<TextInputEditText>(R.id.et_online_key)
+        val status = findViewById<TextView>(R.id.tv_online_key_status)
+        val remove = findViewById<MaterialButton>(R.id.btn_online_key_remove)
+        val test = findViewById<MaterialButton>(R.id.btn_online_key_test)
+        val address = findViewById<TextInputEditText>(R.id.et_online_endpoint)
+        val model = findViewById<TextInputEditText>(R.id.et_online_model)
+
+        fun refreshKey() {
+            val present = ModelPrefsStore.getOnlineApiKey(this) != null
+            status.text = getString(if (present) R.string.brave_key_present else R.string.online_key_status_none)
+            remove.isEnabled = present
+            // There is something to try when a key is saved or one is typed.
+            test.isEnabled = present || field.text?.isNotBlank() == true
+        }
+        field.doAfterTextChanged { test.isEnabled = true }
+
+        address.doAfterTextChanged { text ->
+            OnlineSettings.from(prefs).copy(endpoint = text?.toString().orEmpty()).save(prefs)
+        }
+        model.doAfterTextChanged { text ->
+            OnlineSettings.from(prefs).copy(model = text?.toString().orEmpty()).save(prefs)
+        }
+
+        fun row(row: Int, label: Int, value: String) {
+            val view = findViewById<View>(row)
+            view.findViewById<TextView>(R.id.choice_label).setText(label)
+            view.findViewById<TextView>(R.id.choice_value).text = value
+        }
+
+        /** 8192 as 8K, the way sizes are written on the engine's own cards. */
+        fun count(tokens: Int): String = if (tokens % 1024 == 0) "${tokens / 1024}K" else tokens.toString()
+
+        fun showChoices(current: OnlineSettings) {
+            row(R.id.row_online_thinking, R.string.online_row_thinking, getString(current.thinking.label()))
+            row(R.id.row_online_max_tokens, R.string.online_row_max_tokens, count(current.maxTokens))
+            row(R.id.row_online_window, R.string.online_row_window, count(current.contextWindow))
+        }
+
+        /**
+         * A list of [options] under [title], each a label and the value it saves;
+         * the saved one is marked. It is read when the row is tapped, so the list
+         * is never stale.
+         */
+        fun pick(
+            row: Int,
+            title: Int,
+            options: List<Pair<String, String>>,
+            saved: () -> String,
+            chosen: (String) -> Unit,
+        ) {
+            findViewById<View>(row).setOnClickListener {
+                val labels = options.map { it.first }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setSingleChoiceItems(labels, options.indexOfFirst { it.second == saved() }) { dialog, which ->
+                        dialog.dismiss()
+                        chosen(options[which].second)
+                        showChoices(OnlineSettings.from(prefs))
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+        }
+
+        val maxTokens = listOf(2_048, 4_096, 8_192, 16_384, 32_768)
+        val windows = listOf(32_768, 65_536, 131_072, 262_144)
+        pick(
+            R.id.row_online_thinking,
+            R.string.online_row_thinking,
+            Thinking.entries.map { getString(it.label()) to it.name },
+            saved = { OnlineSettings.from(prefs).thinking.name },
+        ) { name ->
+            Thinking.entries.firstOrNull { it.name == name }?.let { thinking ->
+                OnlineSettings.from(prefs).copy(thinking = thinking).save(prefs)
+            }
+        }
+        pick(
+            R.id.row_online_max_tokens,
+            R.string.online_row_max_tokens,
+            maxTokens.map { count(it) to it.toString() },
+            saved = { OnlineSettings.from(prefs).maxTokens.toString() },
+        ) { value ->
+            OnlineSettings.from(prefs).copy(maxTokens = value.toInt()).save(prefs)
+        }
+        pick(
+            R.id.row_online_window,
+            R.string.online_row_window,
+            windows.map { count(it) to it.toString() },
+            saved = { OnlineSettings.from(prefs).contextWindow.toString() },
+        ) { value ->
+            OnlineSettings.from(prefs).copy(contextWindow = value.toInt()).save(prefs)
+        }
+
+        findViewById<View>(R.id.btn_online_key_save).setOnClickListener {
+            val typed = field.text?.toString()
+            if (typed.isNullOrBlank()) return@setOnClickListener
+            ModelPrefsStore.setOnlineApiKey(this, typed)
+            field.text = null
+            refreshKey()
+        }
+        remove.setOnClickListener {
+            ModelPrefsStore.setOnlineApiKey(this, null)
+            field.text = null
+            refreshKey()
+        }
+        test.setOnClickListener {
+            val typed = field.text?.toString()?.trim().orEmpty()
+            val key = typed.ifEmpty { ModelPrefsStore.getOnlineApiKey(this) } ?: return@setOnClickListener
+            val settings = OnlineSettings.from(prefs)
+            test.isEnabled = false
+            lifecycleScope.launch {
+                val failure = OnlineChatSource.check(settings, key)
+                if (isDestroyed || isFinishing) return@launch
+                test.isEnabled = true
+                Toast.makeText(
+                    this@ModelManagerActivity,
+                    if (failure == null) getString(R.string.online_test_ok) else getString(R.string.online_test_failed, failure),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        val current = OnlineSettings.from(prefs)
+        address.setText(current.endpoint)
+        model.setText(current.model)
+        showChoices(current)
+        refreshKey()
+    }
+
+    /**
+     * The OpenRouter key the agent's rules are judged with, and the model
+     * asked there. The key field is for typing a new one only, as the online
+     * model's is. The model is saved as it is typed; every verdict reads it afresh.
+     */
+    private fun setupDecisions() {
+        val prefs = ModelPrefsStore.prefs(this)
+        val field = findViewById<TextInputEditText>(R.id.et_openrouter_key)
+        val status = findViewById<TextView>(R.id.tv_openrouter_key_status)
+        val remove = findViewById<MaterialButton>(R.id.btn_openrouter_key_remove)
+        val test = findViewById<MaterialButton>(R.id.btn_openrouter_key_test)
+        val model = findViewById<TextInputEditText>(R.id.et_decision_model)
+
+        fun refreshKey() {
+            val present = ModelPrefsStore.getOpenRouterApiKey(this) != null
+            status.text = getString(if (present) R.string.brave_key_present else R.string.decision_key_status_none)
+            remove.isEnabled = present
+            // There is something to try when a key is saved or one is typed.
+            test.isEnabled = present || field.text?.isNotBlank() == true
+        }
+        field.doAfterTextChanged { test.isEnabled = true }
+
+        model.doAfterTextChanged { text ->
+            DecisionSettings.from(prefs).copy(model = text?.toString().orEmpty()).save(prefs)
+        }
+
+        fun showChoices(current: DecisionSettings) {
+            val row = findViewById<View>(R.id.row_decision_classifier)
+            row.findViewById<TextView>(R.id.choice_label).setText(R.string.decision_row_classifier)
+            row.findViewById<TextView>(R.id.choice_value).text =
+                getString(if (current.classifier == DecisionStore.OPENROUTER) R.string.decision_classifier_openrouter else R.string.decision_classifier_local)
+        }
+
+        // Which model judges a rule that says nothing of its own; a rule may still name its own.
+        findViewById<View>(R.id.row_decision_classifier).setOnClickListener {
+            val options = listOf(
+                getString(R.string.decision_classifier_openrouter) to DecisionStore.OPENROUTER,
+                getString(R.string.decision_classifier_local) to DecisionStore.LOCAL,
+            )
+            AlertDialog.Builder(this)
+                .setTitle(R.string.decision_row_classifier)
+                .setSingleChoiceItems(options.map { it.first }.toTypedArray(), options.indexOfFirst { it.second == DecisionSettings.from(prefs).classifier }) { dialog, which ->
+                    dialog.dismiss()
+                    DecisionSettings.from(prefs).copy(classifier = options[which].second).save(prefs)
+                    showChoices(DecisionSettings.from(prefs))
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+
+        findViewById<View>(R.id.btn_openrouter_key_save).setOnClickListener {
+            val typed = field.text?.toString()
+            if (typed.isNullOrBlank()) return@setOnClickListener
+            ModelPrefsStore.setOpenRouterApiKey(this, typed)
+            field.text = null
+            refreshKey()
+        }
+        remove.setOnClickListener {
+            ModelPrefsStore.setOpenRouterApiKey(this, null)
+            field.text = null
+            refreshKey()
+        }
+        test.setOnClickListener {
+            val typed = field.text?.toString()?.trim().orEmpty()
+            val key = typed.ifEmpty { ModelPrefsStore.getOpenRouterApiKey(this) } ?: return@setOnClickListener
+            test.isEnabled = false
+            lifecycleScope.launch {
+                val failure = AgentRuntimeProvider.checkDecisionKey(this@ModelManagerActivity, key)
+                if (isDestroyed || isFinishing) return@launch
+                test.isEnabled = true
+                Toast.makeText(
+                    this@ModelManagerActivity,
+                    if (failure == null) getString(R.string.decision_key_test_ok) else getString(R.string.decision_key_test_failed, failure),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        val current = DecisionSettings.from(prefs)
+        model.setText(current.model)
+        showChoices(current)
+        refreshKey()
+    }
+
+    /**
+     * The keep-alive foreground service runs without the permission too, but
+     * Android then hides its notification, and with it the Stop button.
+     */
+    private fun refreshBackgroundRunNotificationHint() {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        findViewById<View>(R.id.layout_background_run_notifications).visibility =
+            if (granted) View.GONE else View.VISIBLE
+    }
+
     private var latestKvSnapshotStats = ModelPrefsStore.KvSnapshotStats(
         totalBytes = 0L,
         maxBytes = ModelPrefsStore.DEFAULT_KV_SNAPSHOT_MAX_BYTES,
@@ -3427,10 +4042,18 @@ class ModelManagerActivity : AppCompatActivity() {
         }
         refreshImageApi()
         refreshStates()
+        refreshBackgroundRunNotificationHint()
+        refreshAssistantBubble()
     }
 
     override fun onStop() {
         super.onStop()
+        // A key typed but not saved is left with the screen.
+        findViewById<TextInputEditText>(R.id.et_brave_key).text = null
+        findViewById<TextInputEditText>(R.id.et_online_key).text = null
+        findViewById<TextInputEditText>(R.id.et_openrouter_key).text = null
+        // A token shown is masked again from here on, so nothing that reads the screen later finds it.
+        controlTokenShown = false
         // If the user leaves the app directly from Model Manager (Home / recent
         // apps / another app), MainActivity is already paused and will not get
         // another pause callback; arm co-resident mode here so elastic shrink runs.

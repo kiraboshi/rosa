@@ -15,6 +15,9 @@ object MainActivityLifecycleGuard {
      * (user/system exit rather than a config-change recreation), and is NOT
      * restarting for an in-app locale change.
      *
+     * With `keptByAssistant` set, the assistant's bubble is up: it holds the
+     * process and the model, and gives both up itself when it is switched off.
+     *
      * On Android 13+ (API 33+), `AppCompatDelegate.setApplicationLocales()` can
      * trigger an asynchronous Activity relaunch overlapping with
      * `LocaleManager.setLanguageAndRestart()`. Requiring
@@ -27,11 +30,13 @@ object MainActivityLifecycleGuard {
         isFinishing: Boolean,
         isChangingConfigurations: Boolean,
         isLocaleRestart: Boolean,
+        keptByAssistant: Boolean = false,
     ): Boolean =
         activeInstancesAfterDecrement <= 0 &&
             isFinishing &&
             !isChangingConfigurations &&
-            !isLocaleRestart
+            !isLocaleRestart &&
+            !keptByAssistant
 
     /**
      * Returns `true` only when BOTH the Activity's cached readiness flag AND

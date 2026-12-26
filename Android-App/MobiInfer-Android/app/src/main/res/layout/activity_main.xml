@@ -98,21 +98,48 @@
                                     android:textStyle="bold" />
                             </LinearLayout>
 
-                            <TextView
-                                android:id="@+id/tv_title_model"
+                            <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="24dp"
                                 android:layout_marginTop="-4dp"
-                                android:background="?attr/selectableItemBackground"
-                                android:clickable="true"
-                                android:ellipsize="end"
-                                android:focusable="true"
                                 android:gravity="center_vertical"
-                                android:includeFontPadding="false"
-                                android:maxLines="1"
-                                android:paddingEnd="8dp"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11sp" />
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tv_title_model"
+                                    android:layout_width="0dp"
+                                    android:layout_height="match_parent"
+                                    android:layout_weight="1"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:clickable="true"
+                                    android:ellipsize="end"
+                                    android:focusable="true"
+                                    android:gravity="center_vertical"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="11sp" />
+
+                                <!-- What the model engine is doing right now, with the figures of its execution
+                                     that fit beside it; a tap drops the dashboard. Its width is set by the screen. -->
+                                <TextView
+                                    android:id="@+id/tv_engine_pill"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:clickable="true"
+                                    android:contentDescription="@string/engine_pill_open"
+                                    android:ellipsize="end"
+                                    android:focusable="true"
+                                    android:fontFeatureSettings="tnum"
+                                    android:gravity="end"
+                                    android:maxLines="1"
+                                    android:paddingStart="6dp"
+                                    android:paddingEnd="4dp"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="11sp"
+                                    android:visibility="gone" />
+                            </LinearLayout>
                         </LinearLayout>
 
                         <LinearLayout
@@ -377,9 +404,9 @@
         android:paddingEnd="12dp"
         android:paddingBottom="12dp">
 
-        <!-- Toggle row. Deep thinking is the only occupant today; the row is
-             kept so the button keeps its 6 dp gap below it without shifting
-             the input box. -->
+        <!-- Toggle row: deep thinking, the agent switch that lets the
+             model use tools and work in several steps, and the switch that
+             sends this conversation to the online model. -->
         <LinearLayout
             android:id="@+id/layout_toggles"
             android:layout_width="match_parent"
@@ -397,6 +424,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="28dp"
                 android:layout_gravity="center_vertical"
+                android:layout_marginEnd="8dp"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:insetTop="0dp"
@@ -415,6 +443,57 @@
                 app:strokeColor="@color/think_toggle_stroke"
                 app:strokeWidth="1dp"
                 android:contentDescription="@string/think_toggle" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_agent"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="center_vertical"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="9dp"
+                android:stateListAnimator="@null"
+                android:text="@string/agent_toggle"
+                android:textColor="@color/think_toggle_text"
+                android:textSize="11sp"
+                android:visibility="gone"
+                android:checkable="true"
+                android:checked="false"
+                app:backgroundTint="@color/think_toggle_background"
+                app:cornerRadius="14dp"
+                app:rippleColor="@android:color/transparent"
+                app:strokeColor="@color/think_toggle_stroke"
+                app:strokeWidth="1dp"
+                android:contentDescription="@string/agent_toggle" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_online"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="8dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="9dp"
+                android:stateListAnimator="@null"
+                android:text="@string/online_chip"
+                android:textColor="@color/think_toggle_text"
+                android:textSize="11sp"
+                android:visibility="gone"
+                android:checkable="true"
+                android:checked="false"
+                app:backgroundTint="@color/think_toggle_background"
+                app:cornerRadius="14dp"
+                app:rippleColor="@android:color/transparent"
+                app:strokeColor="@color/think_toggle_stroke"
+                app:strokeWidth="1dp"
+                android:contentDescription="@string/online_chip" />
         </LinearLayout>
 
         <!-- Attached local document preview chip (TXT / MD / DOCX / PDF). -->
@@ -649,6 +728,18 @@
     </LinearLayout>
 
     </com.mobiinfer.demo.AdaptiveColumnLayout>
+
+    <!-- The stage: beside the chat on a screen wide enough for both, with the
+         model's figures, the run's steps and the last calls. The chat column
+         keeps room for it (AdaptiveColumnLayout); it is gone on the cover. -->
+    <com.mobiinfer.demo.monitor.StagePane
+        android:id="@+id/stage_pane"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:background="@drawable/bg_stage_pane"
+        android:contentDescription="@string/stage_title"
+        android:visibility="gone" />
 
     <!-- Loading overlay: shown while the selected model is being verified and
          loaded. Blocks interaction and gives a visible progress spinner so a

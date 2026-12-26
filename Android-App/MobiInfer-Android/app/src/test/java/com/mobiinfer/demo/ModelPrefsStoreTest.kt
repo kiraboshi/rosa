@@ -3,6 +3,7 @@ package com.mobiinfer.demo
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -470,6 +471,20 @@ class ModelPrefsStoreTest {
     }
 
     @Test
+    fun backgroundRunDefaultsOnAndRoundTripsWithoutReload() {
+        val prefs = FakeSharedPreferences()
+        // A turn the user started must survive the screen going away by default.
+        assertTrue(ModelPrefsStore.isBackgroundRunEnabled(prefs))
+
+        ModelPrefsStore.setBackgroundRunEnabled(prefs, false)
+        assertFalse(ModelPrefsStore.isBackgroundRunEnabled(prefs))
+        assertFalse(ModelPrefsStore.consumeRuntimeReloadPending(prefs))
+
+        ModelPrefsStore.setBackgroundRunEnabled(prefs, true)
+        assertTrue(ModelPrefsStore.isBackgroundRunEnabled(prefs))
+    }
+
+    @Test
     fun effectiveMemoryBudgetUsesAutoElasticCeilingWhenEnabledAndPreservesManualCap() {
         // Auto-elastic ceiling matches computeMaxMemoryBudgetMb across RAM tiers.
         val gib = 1024L * 1024L * 1024L
@@ -591,6 +606,26 @@ class ModelPrefsStoreTest {
 
         ModelPrefsStore.setLocalApiLanEnabled(prefs, false)
         assertFalse(ModelPrefsStore.isLocalApiLanEnabled(prefs))
+    }
+
+    @Test
+    fun agentSwitchIsOffUntilTurnedOnAndTheSearchKeyIsTrimmedAndRemovable() {
+        val prefs = FakeSharedPreferences()
+        assertEquals("agent_enabled", ModelPrefsStore.KEY_AGENT_ENABLED)
+        assertEquals("brave_search_api_key", ModelPrefsStore.KEY_BRAVE_API_KEY)
+
+        assertFalse(ModelPrefsStore.isAgentEnabled(prefs))
+        ModelPrefsStore.setAgentEnabled(prefs, true)
+        assertTrue(ModelPrefsStore.isAgentEnabled(prefs))
+        assertFalse("Turning the agent on must not force a model reload", ModelPrefsStore.consumeRuntimeReloadPending(prefs))
+
+        assertNull(ModelPrefsStore.getBraveApiKey(prefs))
+        ModelPrefsStore.setBraveApiKey(prefs, "  BSA-test-key-123  ")
+        assertEquals("BSA-test-key-123", ModelPrefsStore.getBraveApiKey(prefs))
+        assertEquals("BSA-test-key-123", prefs.getString(ModelPrefsStore.KEY_BRAVE_API_KEY, null))
+        ModelPrefsStore.setBraveApiKey(prefs, "   ")
+        assertNull(ModelPrefsStore.getBraveApiKey(prefs))
+        assertFalse(prefs.contains(ModelPrefsStore.KEY_BRAVE_API_KEY))
     }
 
     @Test

@@ -5,7 +5,12 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.annotation.Keep
+import com.mobiinfer.demo.agent.ChatCompletionSource
 import com.mobiinfer.demo.imagegen.SystemPrompts
+import com.mobiinfer.demo.monitor.CallLog
+import com.mobiinfer.demo.monitor.DecodeMeter
+import com.mobiinfer.demo.monitor.ModelRef
+import com.mobiinfer.demo.monitor.MoeWindowStats
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +81,10 @@ class LlamaEngine private constructor(
         var loadedModelId: String? = null
             private set
 
+        /** Set by the app: where each call to the model is noted, beside the calls made online. */
+        @Volatile
+        var callLog: CallLog? = null
+
         private val _activeBackend = MutableStateFlow(RuntimeBackend.CPU)
         val activeBackendFlow: StateFlow<RuntimeBackend> = _activeBackend.asStateFlow()
 
@@ -93,6 +102,9 @@ class LlamaEngine private constructor(
 
         internal const val MAX_URI_READ_BYTES = 32 * 1024 * 1024 // 32 MiB cap for content:// image reads
         internal const val CLEANUP_TIMEOUT_MS = 10_000L
+
+        /** How long the system is given to take back what the app let go of before a turn is tried again. */
+        internal const val MEMORY_RETRY_DELAY_MS = 1_500L
 
         /**
          * Reads up to [maxBytes] from [input] in fixed chunks without allocating
@@ -367,6 +379,11 @@ class LlamaEngine private constructor(
 
         fun isForegroundDmaPacingEnabled(context: Context): Boolean = ModelPrefsStore.isForegroundDmaPacingEnabled(context)
         fun setForegroundDmaPacingEnabled(context: Context, enabled: Boolean) = ModelPrefsStore.setForegroundDmaPacingEnabled(context, enabled)
+
+        fun isBackgroundRunEnabled(context: Context): Boolean = ModelPrefsStore.isBackgroundRunEnabled(context)
+        fun setBackgroundRunEnabled(context: Context, enabled: Boolean) = ModelPrefsStore.setBackgroundRunEnabled(context, enabled)
+        fun isAgentEnabled(context: Context): Boolean = ModelPrefsStore.isAgentEnabled(context)
+        fun setAgentEnabled(context: Context, enabled: Boolean) = ModelPrefsStore.setAgentEnabled(context, enabled)
 
         fun isKvSnapshotEnabled(context: Context): Boolean = ModelPrefsStore.isKvSnapshotEnabled(context)
         fun setKvSnapshotEnabled(context: Context, enabled: Boolean) = ModelPrefsStore.setKvSnapshotEnabled(context, enabled)
@@ -1823,6 +1840,9 @@ class LlamaEngine private constructor(
 
     private val _prefillProgress = MutableStateFlow<PrefillProgress?>(null)
     val prefillProgress: StateFlow<PrefillProgress?> = _prefillProgress.asStateFlow()
+
+    /** Live decode speed of the model call in progress, for the dashboard; fed at [streamCounted]. */
+    val decodeMeter = DecodeMeter()
 
     /** Invoked from native JNI on the inference thread between prompt batches. */
     @Keep
@@ -3436,12 +3456,7 @@ class LlamaEngine private constructor(
         val streamJob = currentCoroutineContext()[Job]
         activeServerStreamJob.set(streamJob)
         try {
-            val completed = LocalServerChatClient.streamChatCompletion(
-                port = port,
-                internalToken = token,
-                request = request,
-                ioDispatcher = Dispatchers.IO,
-            ) { ev ->
+            val completed = streamCounted(port, token, request) { ev ->
                 when (ev) {
                     is LocalServerChatClient.StreamEvent.PrefillProgress -> {
                         adpfHint.onInferenceProgress()
@@ -3700,6 +3715,134 @@ class LlamaEngine private constructor(
         activeServerStreamJob.get()?.cancel()
     }
 
+    /**
+     * One agent turn over the silent loopback server: an arbitrary message
+     * list (system plus the user/assistant/tool turns the agent owns) with
+     * tool schemas. Carries the same engine bookkeeping as the Server-First
+     * branch of [sendUserPrompt], but never touches the plain-chat history in
+     * the bridge, so chat and agent sessions keep separate contexts.
+     *
+     * Structured tool calls only exist on this path: the legacy JNI path below
+     * [sendUserPrompt] has no loopback listener, and the flow then fails with
+     * [IllegalStateException]. Cancellation is cooperative: [cancelGeneration]
+     * or cancelling the collector's job closes the socket promptly.
+     */
+    fun agentCompletion(
+        request: LocalServerChatClient.ChatCompletionRequest,
+    ): Flow<LocalServerChatClient.StreamEvent> = channelFlow {
+        val port = internalLoopbackPort
+        val token = internalLoopbackToken
+        check(port > 0 && token.isNotBlank()) {
+            "The agent harness needs the loopback server, which only an NPU MoE model provides"
+        }
+        pressureController.onInferenceStarted()
+        adpfHint.beginInference()
+        _cancelGeneration = false
+        _prefillProgress.value = null
+        _readyForSystemPrompt = false
+        lastServerTurnMetrics = null
+        _state.value = LlamaState.Generating
+        val streamJob = currentCoroutineContext()[Job]
+        activeServerStreamJob.set(streamJob)
+        try {
+            val completed = streamCounted(port, token, request) { ev ->
+                when (ev) {
+                    is LocalServerChatClient.StreamEvent.PrefillProgress -> {
+                        adpfHint.onInferenceProgress()
+                        if (ev.total > 0) {
+                            _prefillProgress.value = PrefillProgress(
+                                processed = ev.processed,
+                                total = ev.total,
+                                cached = ev.cache,
+                                elapsedMs = ev.timeMs,
+                            )
+                        }
+                    }
+                    is LocalServerChatClient.StreamEvent.ReasoningDelta,
+                    is LocalServerChatClient.StreamEvent.ContentDelta -> {
+                        adpfHint.onInferenceProgress()
+                        if (_prefillProgress.value != null) _prefillProgress.value = null
+                    }
+                    is LocalServerChatClient.StreamEvent.ToolCallDelta,
+                    is LocalServerChatClient.StreamEvent.Completed -> Unit
+                }
+                if (_cancelGeneration) {
+                    throw CancellationException("Generation cancelled")
+                }
+                send(ev)
+            }
+            lastServerTurnMetrics = ServerFirstChatBridge.toPerformanceMetrics(
+                completed = completed,
+                requestedMaxTokens = request.maxTokens,
+                contextLimit = loadedContextSize,
+            )
+            _state.value = LlamaState.ModelReady
+        } catch (e: CancellationException) {
+            Log.i(TAG, "Agent loopback turn cancelled.")
+            _state.value = LlamaState.ModelReady
+            throw e
+        } catch (e: Exception) {
+            if (ServerFirstChatBridge.isRecoverableClientError(e)) {
+                val status = (e as? LocalServerChatClient.LocalServerHttpException)?.statusCode ?: 400
+                Log.w(TAG, "Recoverable loopback error in agent turn (HTTP $status): ${e.message}")
+                _state.value = LlamaState.ModelReady
+            } else {
+                Log.e(TAG, "Error during loopback agent turn!", e)
+                CriticalLog.log("llama", "loopback agent turn failed (model=$loadedModelId): ${e.message}")
+                _state.value = LlamaState.Error(e)
+            }
+            throw e
+        } finally {
+            activeServerStreamJob.compareAndSet(streamJob, null)
+            adpfHint.endInference()
+            _prefillProgress.value = null
+            pressureController.onInferenceFinished()
+            consumePendingSilentLoopbackDowngradeLocked()
+        }
+    }.flowOn(llamaDispatcher)
+
+    /**
+     * True while this engine's loopback server is up. Structured tool calls
+     * exist only on that path, so it is the only one the agent can run on.
+     */
+    val hasLoopbackServer: Boolean
+        get() = internalLoopbackPort > 0 && internalLoopbackToken.isNotBlank()
+
+    /**
+     * The agent runtime's way in: every turn goes to this engine's loopback
+     * server with the chat's own model, sampling settings and answer budget.
+     */
+    fun agentCompletionSource(): ChatCompletionSource = ChatCompletionSource { request ->
+        val contextSize = loadedContextSize.takeIf { it > 0 } ?: getContextSize(context)
+        agentCompletion(
+            request.copy(
+                model = loadedModelId ?: getSelectedModel(context).id,
+                maxTokens = ServerFirstChatBridge.resolveChatMaxTokens(contextSize, request.maxTokens),
+                enableThinking = request.enableThinking ?: getEnableThinking(context),
+                sampling = ServerFirstChatBridge.buildSamplingOptions(getSamplingTemperature(context)),
+            )
+        )
+    }
+
+    /**
+     * Brings the Server-First message list in line with [turns] for a
+     * conversation that changed behind the engine's back (an agent run), but
+     * without evaluating the turns into the native context. That side is
+     * marked out of step, as after any server-first turn, and syncs itself
+     * from the bridge when a non-server path next needs it. A conversation
+     * with pictures still takes the full restore, which is what reads them back.
+     */
+    suspend fun adoptServerHistory(turns: List<ChatHistoryTurn>) = withContext(llamaDispatcher) {
+        check(isReady) { "Cannot adopt conversation history in ${_state.value.javaClass.simpleName}" }
+        if (turns.any { it.imageUris.isNotEmpty() }) {
+            restoreTurnsLocked(turns)
+        } else {
+            serverFirstBridge.restoreTurns(turns.map { it to emptyList<ByteArray>() })
+            nativeHistorySyncedWithBridge = false
+            lastServerTurnMetrics = null
+        }
+    }
+
     /** True while a model is resident in memory (loading/generating excluded). */
     val isModelLoaded: Boolean
         get() = _state.value is LlamaState.ModelReady
@@ -3878,6 +4021,78 @@ class LlamaEngine private constructor(
             LocalApiTelemetrySnapshot.EMPTY
         }
     }
+
+    /**
+     * What native reports of its expert window and KV pressure, for the
+     * dashboard. Read like the telemetry above: off [llamaDispatcher], under
+     * no inference lock, so it can go on while the model generates.
+     */
+    suspend fun readMoeWindowStats(): MoeWindowStats? = withContext(Dispatchers.IO) {
+        if (!nativeLoaded || _nativeCallTimedOut) return@withContext null
+        try {
+            MoeWindowStats.parse(nativeMoeStats())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to read MoE stats: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * One request on the loopback server, telling [decodeMeter] what passes:
+     * the dashboard's live decode speed and its time to the first token.
+     *
+     * The phone can run short of memory for a prefill, most often on the first
+     * turn after the app has been away and its cache is wanted back at once.
+     * Before any token exists, that turn is tried once more after [releaseMemory].
+     */
+    private suspend fun streamCounted(
+        port: Int,
+        token: String,
+        request: LocalServerChatClient.ChatCompletionRequest,
+        onEvent: suspend (LocalServerChatClient.StreamEvent) -> Unit,
+    ): LocalServerChatClient.StreamEvent.Completed {
+        val retry = PrefillMemoryRetry(
+            release = { releaseMemory?.invoke() },
+            wait = {
+                CriticalLog.log("llama", "the model could not get memory for a prefill; the app lets go of what it has and the turn is tried once more")
+                delay(MEMORY_RETRY_DELAY_MS)
+            },
+        )
+        suspend fun once(): LocalServerChatClient.StreamEvent.Completed {
+            decodeMeter.requestStarted()
+            val timing = callLog?.time(ModelRef.onDevice(loadedModelId ?: "on-device"))
+            try {
+                val done = LocalServerChatClient.streamChatCompletion(
+                    port = port,
+                    internalToken = token,
+                    request = request,
+                    ioDispatcher = Dispatchers.IO,
+                ) { event ->
+                    retry.showing()
+                    decodeMeter.onEvent(event)
+                    timing?.onEvent(event)
+                    onEvent(event)
+                }
+                timing?.finished(done.usage)
+                // Says which model answered, for the reply that shows it.
+                return if (done.model == null) done.copy(model = timing?.model?.id) else done
+            } catch (e: Throwable) {
+                decodeMeter.failed()
+                timing?.failed()
+                throw e
+            }
+        }
+        return retry.attempt { once() }
+    }
+
+    /**
+     * Set by the screen: what the app lets go of at once when the model needs
+     * memory. The panels' WebViews are the most there is.
+     */
+    @Volatile
+    var releaseMemory: (() -> Unit)? = null
 
     /**
      * Clears cumulative Local API telemetry counters and the 16-entry in-memory

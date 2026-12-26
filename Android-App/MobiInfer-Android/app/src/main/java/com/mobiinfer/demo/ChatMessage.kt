@@ -1,6 +1,7 @@
 package com.mobiinfer.demo
 
 import android.graphics.Bitmap
+import com.mobiinfer.demo.agent.ui.UiPanel
 
 sealed class ChatMessage {
     abstract val id: Long
@@ -51,7 +52,10 @@ sealed class ChatMessage {
         val waitingForImage: Boolean = false,
         // Display-only status line (e.g. "generating image: …"). It is never
         // part of the text sent back to the model.
-        val status: String? = null
+        val status: String? = null,
+        // Which model wrote this reply, by name: the one on the phone or one
+        // online. Shown with the reply, and never sent back to the model.
+        val model: String? = null
     ) : ChatMessage()
 
     /**
@@ -108,6 +112,25 @@ sealed class ChatMessage {
         val paused: Boolean = false,
         val fraction: Float = 0f,
         val status: String? = null
+    ) : ChatMessage()
+
+    /**
+     * A tool call the agent made, shown as a card between its turns. [callId]
+     * pairs the call with [result]; the whole result is kept, not just a
+     * summary, because the next turn shows the model what the tool said.
+     */
+    data class ToolCall(
+        override val id: Long,
+        val callId: String,
+        val name: String,
+        /** The arguments as the model wrote them: one JSON object. */
+        val arguments: String,
+        val isRunning: Boolean = false,
+        val isError: Boolean = false,
+        /** Null while running, and for a call that never finished. */
+        val result: String? = null,
+        /** The panel the call showed with render_ui, when it did. */
+        val ui: UiPanel? = null
     ) : ChatMessage()
 }
 

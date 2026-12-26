@@ -1,9 +1,11 @@
 package com.mobiinfer.demo
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
@@ -12,6 +14,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import com.google.android.material.button.MaterialButton
+import com.mobiinfer.demo.control.ControlController
+import com.mobiinfer.demo.control.WindowTracking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +33,18 @@ class ImageViewerActivity : AppCompatActivity() {
     }
 
     private var currentPath: String? = null
+
+    // While the control endpoint is on, the inflater this screen hands out
+    // notes its dialogs, so the endpoint can list and tap them (WindowTracking).
+    override fun getSystemService(name: String): Any? {
+        val given = super.getSystemService(name)
+        return if (Context.LAYOUT_INFLATER_SERVICE == name && ControlController.isRunning) {
+            // While the control endpoint is on, the inflater this screen hands out notes the dialogs made for it.
+            WindowTracking.inflateThrough(this, given as? LayoutInflater)
+        } else {
+            given
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

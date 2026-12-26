@@ -70,6 +70,39 @@ val hexagonSdkRoot = System.getenv("HEXAGON_SDK_ROOT")?.trim()?.takeIf { it.isNo
     }
 }
 
+val ARM64_ABI = "arm64-v8a"
+
+// ---------------------------------------------------------------------------
+// Fork identity. This branch installs next to the official app: its own
+// applicationId, its own launcher label, and no upstream OTA feed, so an
+// official update is never offered to (or installed over) a fork build.
+// -PupstreamIdentity=true restores the official values for A/B comparisons.
+// ---------------------------------------------------------------------------
+val isForkBuild: Boolean =
+    (project.findProperty("upstreamIdentity") as String?)
+        ?.lowercase() !in setOf("1", "true", "yes", "on")
+
+val FORK_APPLICATION_ID_SUFFIX = ".fork"
+
+// -PprebuiltNatives=<dir> packages the native libraries of an official release
+// instead of compiling them (see scripts/dev/extract-prebuilt-natives.py):
+// <dir>/arm64-v8a/*.so plus a READY manifest that prepareJniLibs re-verifies.
+// No Hexagon SDK, NDK or CMake is needed, so a Kotlin/resources-only change
+// builds on any machine. A relative <dir> is taken from the Gradle root
+// project, i.e. from where gradlew is run.
+val prebuiltNativesDir: File? =
+    (project.findProperty("prebuiltNatives") as String?)
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { raw ->
+            val given = File(raw)
+            val dir = (if (given.isAbsolute) given else File(rootProject.projectDir, raw)).canonicalFile
+            require(File(dir, ARM64_ABI).isDirectory) {
+                "Invalid -PprebuiltNatives='$raw': missing $ARM64_ABI/ directory in $dir"
+            }
+            dir
+        }
+
 android {
     namespace = "com.mobiinfer.demo"
     compileSdk {
@@ -77,13 +110,21 @@ android {
             minorApiLevel = 1
         }
     }
-    ndkVersion = "27.0.12077973"
+    if (prebuiltNativesDir == null) {
+        ndkVersion = "27.0.12077973"
+    }
 
     defaultConfig {
         // `namespace` stays as the Kotlin package (it only names the generated R
         // class). `applicationId` is the real app identity seen by the device and
         // Play Store, so it must not be the `com.example.*` scaffold default.
         applicationId = "com.mobiinfer.demo"
+        if (isForkBuild) {
+            applicationIdSuffix = FORK_APPLICATION_ID_SUFFIX
+        }
+        // The launcher label distinguishes the fork from the official app.
+        manifestPlaceholders["appLabel"] =
+            if (isForkBuild) "@string/app_name_fork" else "@string/app_name"
         // minSdk = 24 (Android 7.0) covers ~99% of in-use devices.
         // The native code only requires arm64-v8a (Android 5.0+), and the
         // app itself uses no Android 13+ APIs. The adaptive icon XML is
@@ -97,11 +138,15 @@ android {
         // Where UpdateChecker looks for the update manifest. Kept out of the
         // Kotlin source so the endpoint can move without editing code:
         //   ./gradlew assembleRelease -PupdateManifestUrl=https://example/update.json
+        // A fork build has no feed: an empty URL makes UpdateChecker report
+        // UpdateCheck.Disabled without touching the network or its mirrors.
         resValue(
             "string",
             "update_manifest_url",
             providers.gradleProperty("updateManifestUrl")
-                .getOrElse("https://mobiinfer.yiguzhaojin.cn/update.json"),
+                .getOrElse(
+                    if (isForkBuild) "" else "https://mobiinfer.yiguzhaojin.cn/update.json"
+                ),
         )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -278,10 +323,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "4.1.2"
+    if (prebuiltNativesDir == null) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "4.1.2"
+            }
         }
     }
     buildFeatures {
@@ -310,7 +357,8 @@ android {
     packaging {
         jniLibs {
             // SDK builds stage these in src/main/jniLibs, which survives clean.
-            if (hexagonSdkRoot == null) {
+            // A prebuilt release bundle already contains all of them.
+            if (hexagonSdkRoot == null && prebuiltNativesDir == null) {
                 excludes.addAll(listOf(
                     "**/libggml-htp-*.so", "**/libggml-hexagon.so",
                     "**/libimagegen.so", "**/libstable-diffusion.so",
@@ -319,6 +367,11 @@ android {
             // The HTP skel is a Qualcomm DSP6 ELF loaded by the DSP at runtime;
             // the NDK strip step must not touch it.
             keepDebugSymbols.add("**/libggml-htp-*.so")
+            if (prebuiltNativesDir != null) {
+                // Release libraries are already stripped. Keeping every symbol
+                // skips the strip task, which is the only step that needs an NDK.
+                keepDebugSymbols.add("**/*.so")
+            }
             // FastRPC resolves the skel as a real file on disk (ADSP_LIBRARY_PATH
             // -> nativeLibraryDir). With extractNativeLibs=false the libs only
             // exist inside the APK and the DSP loader fails with
@@ -347,6 +400,29 @@ dependencies {
         exclude(group = "org.jetbrains", module = "annotations-java5")
     }
     annotationProcessor("io.noties:prism4j-bundler:2.0.0")
+
+    // Agent tools. OkHttp because its address resolution can be hooked, which is
+    // what keeps fetch_url off the phone's own and private network addresses.
+    // 5.4.0 is the last release that compiles against SDK 36; 5.5 needs 37.
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
+    implementation("org.jsoup:jsoup:1.24.1")
+    // The engine the agent's own plugins run in, one to a plugin.
+    implementation("io.github.dokar3:quickjs-kt:1.1.4")
+    // Shizuku: the optional app through which the agent may run shell commands.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    // The panels of generated UI the agent can show in a chat.
+    implementation("androidx.webkit:webkit:1.14.0")
+
+    // The android.jar handed to JVM unit tests has org.json as a stub that
+    // throws; the real one lets ConversationStore be tested end to end.
+    testImplementation("org.json:json:20240303")
+    // QuickJS's Android build has no natives a PC can load; the unit tests
+    // use the desktop build of the same version instead.
+    testImplementation("io.github.dokar3:quickjs-kt-jvm:1.1.4")
+    configurations.matching { it.name.contains("UnitTest") }.configureEach {
+        exclude(group = "io.github.dokar3", module = "quickjs-kt-android")
+    }
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -877,17 +953,24 @@ val buildImageGen = tasks.register("buildImageGen") {
     }
 }
 
-// Assemble the exact jniLibs directory packaged into the APK:
-// copy non-imagegen libraries from src/main/jniLibs, then layer the verified
-// imagegen bundle (or omit all imagegen libs cleanly when -PskipImageGen=1
-// has no matching cache).
+// Assemble the exact jniLibs directory packaged into the APK. A source build
+// copies non-imagegen libraries from src/main/jniLibs, then layers the verified
+// imagegen bundle (or omits all imagegen libs cleanly when -PskipImageGen=1
+// has no matching cache). A prebuilt build stages the verified release bundle.
 val prepareJniLibs = tasks.register("prepareJniLibs") {
     group = "native"
     description = "Stage combined jniLibs (chat/MoE + verified imagegen bundle) for APK packaging"
-    dependsOn("buildGgmlCpu_v86", "buildHtpSkels", "stageOpenMP", buildImageGen)
+    if (prebuiltNativesDir == null) {
+        dependsOn("buildGgmlCpu_v86", "buildHtpSkels", "stageOpenMP", buildImageGen)
+    }
 
     val rawJniLibsDir = file("src/main/jniLibs")
     val outJniLibsDir = layout.buildDirectory.dir("generated-jniLibs").get().asFile
+    val prebuilt = prebuiltNativesDir
+    if (prebuilt != null) {
+        inputs.dir(File(prebuilt, ARM64_ABI))
+        inputs.file(File(prebuilt, "READY"))
+    }
     outputs.dir(outJniLibsDir)
     outputs.upToDateWhen { false }
 
@@ -897,9 +980,14 @@ val prepareJniLibs = tasks.register("prepareJniLibs") {
                 "prepareJniLibs: failed to delete previous staging directory ${outJniLibsDir.absolutePath}"
             }
         }
-        val outArm64 = File(outJniLibsDir, "arm64-v8a")
+        val outArm64 = File(outJniLibsDir, ARM64_ABI)
         check(outArm64.mkdirs() || outArm64.isDirectory) {
             "prepareJniLibs: failed to create ${outArm64.absolutePath}"
+        }
+
+        if (prebuilt != null) {
+            copyPrebuiltNatives(prebuilt, outArm64)
+            return@doLast
         }
 
         // Copy all non-imagegen files from src/main/jniLibs without modifying originals.
@@ -956,13 +1044,42 @@ val prepareJniLibs = tasks.register("prepareJniLibs") {
     }
 }
 
+// `source` / `source_sha256` in a prebuilt READY manifest record the APK the
+// bundle came from; every other key is a library.
+val PREBUILT_MANIFEST_META_KEYS = setOf("source", "source_sha256")
+
+// Stage the extracted official libraries after re-verifying their READY
+// manifest, so a corrupted or half-written extraction can never reach an APK.
+fun copyPrebuiltNatives(prebuiltDir: File, outArm64: File) {
+    val srcDir = File(prebuiltDir, ARM64_ABI)
+    val manifest = parseReadyManifest(File(prebuiltDir, "READY"))
+        ?: error("prepareJniLibs: READY manifest missing or malformed in $prebuiltDir; re-run scripts/dev/extract-prebuilt-natives.py")
+    // `source` / `source_sha256` record the APK the bundle came from.
+    val expected = manifest.filterKeys { it !in PREBUILT_MANIFEST_META_KEYS }
+    val actual = srcDir.listFiles { f -> f.isFile && f.extension == "so" }?.map { it.name }?.toSet().orEmpty()
+    if (actual != expected.keys) {
+        error(
+            "prepareJniLibs: libraries in $srcDir do not match READY " +
+                "(missing=${expected.keys - actual}, unexpected=${actual - expected.keys})"
+        )
+    }
+    expected.forEach { (name, expectedSha) ->
+        val src = File(srcDir, name)
+        if (!sha256HexRegex.matches(expectedSha) || sha256Hex(src) != expectedSha) {
+            error("prepareJniLibs: SHA-256 mismatch for $src; re-run scripts/dev/extract-prebuilt-natives.py")
+        }
+        src.copyTo(File(outArm64, name), overwrite = true)
+    }
+    logger.lifecycle("prepareJniLibs: packaged ${expected.size} prebuilt release libraries from $srcDir")
+}
+
 val verifyReleaseImageGenBundle = tasks.register("verifyReleaseImageGenBundle") {
     group = "native"
     description = "Fail Release packaging if the verified 7-lib imagegen bundle is missing"
     dependsOn(prepareJniLibs)
     outputs.upToDateWhen { false }
 
-    onlyIf { hexagonSdkRoot != null }
+    onlyIf { hexagonSdkRoot != null && prebuiltNativesDir == null }
 
     doLast {
         if (!isValidImageGenBundle(imageGenStagedDir)) {

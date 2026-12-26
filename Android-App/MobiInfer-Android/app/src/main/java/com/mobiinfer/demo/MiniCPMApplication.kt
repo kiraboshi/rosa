@@ -26,6 +26,10 @@ class MiniCPMApplication : Application() {
         // Persist sanitized uncaught-exception diagnostics so the next launch
         // can ask the user for explicit consent to upload the crash log.
         CrashReportStore.installUncaughtExceptionHandler(this)
+        // Which of the app's screens is in front, for the control endpoint's
+        // reading and driving of them; and the endpoint itself, if it is on.
+        com.mobiinfer.demo.control.ActivityTracker.install(this)
+        com.mobiinfer.demo.control.ControlController.restore(this)
     }
 
     @Suppress("DEPRECATION")

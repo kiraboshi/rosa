@@ -478,6 +478,22 @@ class ServerFirstChatBridgeTest {
     }
 
     @Test
+    fun aRefusedPrefillForWantOfMemoryIsToldApartFromOtherServerFailures() {
+        // What the server answered on the phone when its prefill pool could not grow below its reserve.
+        val body = """{"error":{"code":503,"message":"Shared MoE prefill pool could not allocate or map the buffer for layer 0, group 0 (requested 147 expert slots). Memory safety limit reached: 663 MiB available, 694 MiB reserved, 32 MiB per chunk (rounded up). Free memory or shorten the prompt, then retry."}}"""
+        assertTrue(ServerFirstChatBridge.isPrefillMemoryShortage(LocalServerChatClient.LocalServerHttpException(503, body)))
+
+        // Another refusal, the same words under another status, or a broken connection is not that.
+        assertFalse(
+            ServerFirstChatBridge.isPrefillMemoryShortage(
+                LocalServerChatClient.LocalServerHttpException(503, """{"error":{"code":503,"message":"Model is loading"}}""")
+            )
+        )
+        assertFalse(ServerFirstChatBridge.isPrefillMemoryShortage(LocalServerChatClient.LocalServerHttpException(500, body)))
+        assertFalse(ServerFirstChatBridge.isPrefillMemoryShortage(IOException("connection reset")))
+    }
+
+    @Test
     fun resolveChatMaxTokensPreservesExplicitOverridesAndScalesWithContext() {
         // Explicit callers (benchmarks, title generation) keep their exact cap.
         assertEquals(128, ServerFirstChatBridge.resolveChatMaxTokens(1_048_576, explicitPredictLength = 128))

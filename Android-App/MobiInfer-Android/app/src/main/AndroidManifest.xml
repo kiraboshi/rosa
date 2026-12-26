@@ -35,13 +35,57 @@
          apps" for this package; ApkUpdater checks and sends them there. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The agent's device tools. Declared together, as this fork is sideloaded;
+         nothing is asked for until a tool first needs it (CapabilityGuard). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- The agent's reading of what the phone kept, each after the user's yes
+         and Android's own dialog: text messages and the call log. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+    <!-- The assistant's bubble over other apps, and its coming back after a restart. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- The agent's further reach. Both are development permissions that only
+         adb can grant, and the Permissions & access screen says so: changing
+         system settings, and reading the whole log. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_LOGS" />
+
+    <!-- What open_app, open_url and share look for (package visibility, Android 11+). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <!-- Whether Shizuku, the optional source of a shell, is on the phone. -->
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <application
         android:name=".MiniCPMApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
@@ -101,6 +145,13 @@
             android:label="@string/model_management"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" />
+        <!-- What the agent may use on this phone, and how to grant what only adb can. -->
+        <activity
+            android:name=".agent.device.AgentAccessActivity"
+            android:exported="false"
+            android:label="@string/agent_access_title"
+            android:parentActivityName=".ModelManagerActivity" />
+
         <activity
             android:name=".TtsActivity"
             android:screenOrientation="portrait"
@@ -117,6 +168,25 @@
             android:exported="false"
             android:label="@string/image_result_desc"
             android:theme="@style/Theme.MiniCPMVdemo" />
+
+        <!-- Transparent host for Android's own permission dialogs while only the
+             assistant's bubble is in front; it holds nothing and exports nothing. -->
+        <activity
+            android:name=".agent.AgentPermissionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The agent's camera and microphone: a transparent screen, so the
+             camera app and the speech recogniser have somewhere to answer. -->
+        <activity
+            android:name=".agent.AgentCaptureActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Shares only filesDir/generated_images with the share sheet. -->
         <provider
@@ -151,6 +221,92 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local OpenAI-compatible on-device image generation HTTP API server" />
         </service>
+
+        <!-- Keeps an in-flight chat turn or image draw running while the app is
+             in the background: the process stays out of the cached-apps
+             freezer and the CPU stays awake with the screen off. -->
+        <service
+            android:name=".BackgroundRunService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Continuing a user-started on-device model inference while the app is in the background" />
+        </service>
+
+        <!-- The assistant's bubble over other apps. A foreground service so the
+             process, and with it the loaded model, outlives the chat screen. -->
+        <service
+            android:name=".AssistantBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating assistant bubble over other apps, backed by the on-device model" />
+        </service>
+
+        <!-- Keeps the control endpoint answering while the app is in the
+             background, and says that it is on, with a way to turn it off.
+             The endpoint itself is off until the user switches it on. -->
+        <service
+            android:name=".control.ControlForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled local control endpoint for the app, reachable from this phone only" />
+        </service>
+
+        <receiver
+            android:name=".AssistantBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The agent's optional control of what is on screen. Off until the
+             user switches it on under Settings > Accessibility. -->
+        <service
+            android:name=".agent.device.AgentAccessibilityService"
+            android:exported="true"
+            android:label="@string/agent_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/agent_accessibility_service" />
+        </service>
+
+        <!-- The agent's optional reading of what other apps notify. Off until
+             the user allows the app under Settings > Notification access; only
+             the system may bind it. -->
+        <service
+            android:name=".agent.device.AgentNotificationService"
+            android:exported="true"
+            android:label="@string/agent_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Where Shizuku hands the app its binder. Open to Shizuku alone: the
+             permission that guards it is held by shell-privileged callers only. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- The Stop of the agent's control notification. -->
+        <receiver
+            android:name=".agent.device.AgentStopReceiver"
+            android:exported="false" />
 
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

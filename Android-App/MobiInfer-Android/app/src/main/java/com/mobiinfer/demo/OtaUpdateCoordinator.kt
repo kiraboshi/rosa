@@ -44,6 +44,9 @@ internal class OtaUpdateCoordinator(
                 UpdateCheck.Failed -> if (manual && !activity.isFinishing && !activity.isDestroyed) {
                     Toast.makeText(activity, R.string.update_check_failed, Toast.LENGTH_LONG).show()
                 }
+                UpdateCheck.Disabled -> if (manual && !activity.isFinishing && !activity.isDestroyed) {
+                    Toast.makeText(activity, R.string.update_check_disabled, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

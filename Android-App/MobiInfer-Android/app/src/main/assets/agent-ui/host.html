@@ -1,0 +1,330 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- The host of a panel the agent designed. The app hands the page over by
+     evaluating a call of __mobiPage with it; the host's own script relays a
+     few checked requests between the sandboxed page and the app over the
+     "mobi" port, and the page itself never has that port. The policy below
+     is inherited by the page: nothing loads from the network, only inline
+     code runs, and code may be evaluated, which the agent's probes of its
+     own page need; the page is code already, so that adds nothing it could do. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: transparent; }
+  #panel { border: 0; width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<iframe id="panel" sandbox="allow-scripts" title="Panel"></iframe>
+<script>
+"use strict";
+const frame = document.getElementById("panel");
+
+// What the panel is given, at the very top of its page: a small way to ask the host.
+function panelBridge() {
+  let next = 1;
+  const waiting = new Map();
+  // Where the feed goes, while the page asked for it.
+  let fed = null;
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent) return;
+    const reply = event.data;
+    if (!reply) return;
+    // The feed: pushed by the app as one JSON text, which comes back as what it is.
+    if (reply.mobiFeed !== undefined) {
+      if (fed) { try { fed(JSON.parse(reply.mobiFeed)); } catch (notJson) { /* not this time */ } }
+      return;
+    }
+    if (!reply.mobiReply) return;
+    const wait = waiting.get(reply.id);
+    if (!wait) return;
+    waiting.delete(reply.id);
+    if (reply.error) wait.reject(new Error(reply.error)); else wait.resolve(unpacked(reply.value));
+  });
+  // A tool's text that is JSON comes back as what it is, so that a page reads fields and not a string of them.
+  function unpacked(text) {
+    if (typeof text !== "string" || text.length > 16000 || !/^\s*[{\[]/.test(text)) return text;
+    try { return JSON.parse(text); } catch (notJson) { return text; }
+  }
+  function ask(kind, payload) {
+    return new Promise((resolve, reject) => {
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      parent.postMessage({ mobi: kind, id: id, payload: payload }, "*");
+    });
+  }
+  const tapped = () => Boolean(navigator.userActivation && navigator.userActivation.isActive);
+  window.mobi = {
+    // Only a tap sends: a page cannot start a conversation with the agent by itself.
+    send: (text) => tapped()
+      ? ask("send", { text: String(text) })
+      : Promise.reject(new Error("mobi.send needs a tap: call it when the user clicks something")),
+    callTool: (name, args) => ask("callTool", { name: String(name), args: args || {} }),
+    getState: () => ask("getState", {}),
+    setState: (state) => ask("setState", { state: String(state) }),
+    // What the engine is doing and whether a run is going, about every two seconds, for as long as the page asks.
+    subscribe: (listener) => { fed = typeof listener === "function" ? listener : null; return ask("subscribe", {}); },
+    unsubscribe: () => { fed = null; return ask("unsubscribe", {}); },
+  };
+
+  // ---- The agent looking at the page it designed ----
+  function clip(text, most) {
+    const line = String(text).replace(/\s+/g, " ").trim();
+    return line.length > most ? line.slice(0, most - 1) + "…" : line;
+  }
+  // The text in an element's own text nodes; what lies in child elements is listed there.
+  function ownText(element) {
+    let text = "";
+    for (const node of element.childNodes) {
+      if (node.nodeType === 3 && node.nodeValue && /\S/.test(node.nodeValue)) text += " " + node.nodeValue;
+    }
+    return clip(text, 100);
+  }
+  const LISTED = /^(A|BUTTON|INPUT|SELECT|TEXTAREA|IMG|SVG|CANVAS|VIDEO|AUDIO|SUMMARY)$/;
+  const ATTRS = ["role", "type", "href", "placeholder", "title", "alt", "aria-label", "name"];
+  // The page as its user sees it: its visible text, and each text, button and field with where it is.
+  function outline() {
+    const lines = [];
+    let listed = 0;
+    const size = () => lines.reduce((sum, line) => sum + line.length + 1, 0);
+    function walk(parent) {
+      for (const element of parent.children) {
+        if (listed >= 150 || size() > 9000) return;
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        if (style.display === "none" || style.visibility === "hidden" || (rect.width === 0 && rect.height === 0)) continue;
+        const text = ownText(element);
+        const tag = element.tagName.toLowerCase();
+        const worthListing = text || element.id || LISTED.test(element.tagName) || element.hasAttribute("tabindex") ||
+          element.hasAttribute("aria-label") || element.hasAttribute("role");
+        if (worthListing) {
+          const classes = Array.prototype.slice.call(element.classList, 0, 3).join(".");
+          let line = "<" + tag + (element.id ? "#" + element.id : "") + (classes ? "." + classes : "") + ">" +
+            " " + Math.round(rect.left + window.scrollX) + "," + Math.round(rect.top + window.scrollY) +
+            " " + Math.round(rect.width) + "x" + Math.round(rect.height);
+          if (text) line += " \"" + text + "\"";
+          const extra = [];
+          for (const name of ATTRS) {
+            if (element.hasAttribute(name)) extra.push(name + "=" + clip(element.getAttribute(name) || "", 40));
+          }
+          if (/^(INPUT|SELECT|TEXTAREA)$/.test(element.tagName) && element.value !== undefined) extra.push("value=" + clip(element.value, 40));
+          if (element.disabled) extra.push("disabled");
+          if (element.tagName === "INPUT" && element.checked) extra.push("checked");
+          if (extra.length) line += " [" + extra.join(" ") + "]";
+          lines.push(line);
+          listed++;
+        }
+        walk(element);
+      }
+    }
+    const body = document.body;
+    walk(body || document.documentElement);
+    return "title: " + (document.title ? clip(document.title, 120) : "(none)") +
+      "; page " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight +
+      " (view " + window.innerWidth + "x" + window.innerHeight + "; scrolled " + Math.round(window.scrollY) + ")\n" +
+      "TEXT: " + (body ? clip(body.innerText, 1500) : "") + "\n" + lines.join("\n");
+  }
+  // A value as text for the agent: a string, a number or a nothing as itself;
+  // anything else as text shaped like it, four levels deep, fifty items at a
+  // level, and no more than four hundred in all.
+  function inspectedValue(value) {
+    if (typeof value === "string") return value;
+    if (value === undefined) return "undefined";
+    if (value === null || typeof value === "number" || typeof value === "boolean") return String(value);
+    return JSON.stringify(shown(value, 0, { spent: 400 }), null, 1);
+  }
+  function shown(value, depth, budget) {
+    if (budget.spent-- <= 0) return "…";
+    if (value === null || typeof value === "boolean") return value;
+    if (typeof value === "number") return isFinite(value) ? value : String(value);
+    const type = typeof value;
+    if (type === "undefined") return "[undefined]";
+    if (type === "string" || type === "bigint" || type === "symbol") return String(value);
+    if (type === "function") return "[function " + (value.name || "anonymous") + "]";
+    if (value instanceof Node) return "<" + String(value.tagName || value.nodeName).toLowerCase() + (value.id ? "#" + value.id : "") + ">";
+    if (value instanceof Date) return "[date " + (isNaN(value) ? "invalid" : value.toISOString()) + "]";
+    if (depth >= 4) return Array.isArray(value) ? "[array of " + value.length + "]" : "[object]";
+    if (Array.isArray(value)) return value.slice(0, 50).map((item) => shown(item, depth + 1, budget));
+    const out = {};
+    for (const key of Object.keys(value).slice(0, 50)) {
+      let item;
+      try { item = value[key]; } catch (problem) { item = "[not readable: " + described(problem) + "]"; }
+      out[key] = shown(item, depth + 1, budget);
+    }
+    return out;
+  }
+  // What went wrong, with the kind of it: a ReferenceError and a TypeError say different things.
+  function described(problem) {
+    if (problem instanceof Error) return problem.name + ": " + problem.message;
+    return problem !== null && typeof problem === "object" ? inspectedValue(problem) : String(problem);
+  }
+  // The expression as a function to run. As one expression first, so that an
+  // object written bare comes back as that object; then as statements, for
+  // what they come to, as a click and then a value. Which it is is settled by
+  // compiling alone, so nothing runs twice. A promise is waited for.
+  function compile(expression) {
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    try {
+      return new AsyncFunction("return (\n" + expression + "\n);");
+    } catch (notAnExpression) {
+      try { new Function(expression); } catch (notStatements) { throw notAnExpression; }
+      return function () { return eval(expression); };
+    }
+  }
+  // How long a promise is given to settle.
+  const SETTLE_MS = 2000;
+  // Runs the expression, and comes back with what it came to as text, or what went wrong.
+  function evaluate(expression) {
+    return new Promise((resolve) => {
+      let over = false;
+      let timer = 0;
+      const finish = (value, error) => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        resolve({ value: value, error: error });
+      };
+      timer = setTimeout(
+        () => finish("[a promise that did not settle in " + SETTLE_MS / 1000 + " s]", null),
+        SETTLE_MS,
+      );
+      Promise.resolve().then(() => compile(expression)()).then(
+        (found) => finish(inspectedValue(found), null),
+        (problem) => finish(null, described(problem)),
+      );
+    });
+  }
+  // Only the host starts a probe, and a probe only describes this page or runs code in it.
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent) return;
+    const request = event.data && event.data.mobiInspect;
+    if (!request || typeof request !== "object" || typeof request.id !== "number") return;
+    const answer = (ok, value, error) =>
+      parent.postMessage({ mobiInspected: { id: request.id, ok: ok, value: ok ? String(value).slice(0, 12000) : null, error: error } }, "*");
+    if (request.kind === "eval") {
+      evaluate(String(request.expression)).then((found) => {
+        if (found.error === null) answer(true, found.value, null); else answer(false, "", found.error);
+      });
+    } else {
+      try { answer(true, outline(), null); } catch (problem) { answer(false, "", described(problem)); }
+    }
+  });
+  // The host holds what is asked of this page until it has been read and its own code has run.
+  const ready = () => parent.postMessage({ mobiReady: true }, "*");
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready); else ready();
+}
+
+// The style kit every panel has: a sans-serif page in the phone's own light or dark, and a few classes for cards,
+// buttons, rows, figures and tables, so that a page is its content and not its CSS. A page's own styles come
+// after it and win; one that wants none of it says so with <meta name="mobi-kit" content="off">.
+const KIT = "<style>" +
+  ":root{--bg:#fff;--fg:#111;--muted:#666;--line:#e3e3e3;--card:#f5f5f7;--accent:#1a73e8;--on-accent:#fff;--good:#1b7f3b;--bad:#b3261e}" +
+  "@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#ededed;--muted:#9a9a9a;--line:#2c2c2e;--card:#1c1c1e;--accent:#8ab4f8;--on-accent:#062e6f;--good:#5bb974;--bad:#f28b82}}" +
+  "body{margin:12px;color:var(--fg);font:15px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}" +
+  "h1,h2,h3{margin:0 0 .4em;line-height:1.2}h1{font-size:22px}h2{font-size:18px}h3{font-size:15px}p{margin:.4em 0}" +
+  ".card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 10px}" +
+  ".row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.col{display:flex;flex-direction:column;gap:6px}.grow{flex:1}" +
+  ".btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer}" +
+  ".btn.primary{background:var(--accent);color:var(--on-accent);border-color:transparent}.btn:active{transform:scale(.97)}" +
+  ".big{font-size:28px;font-weight:600;letter-spacing:-.01em}.muted{color:var(--muted)}.good{color:var(--good)}.bad{color:var(--bad)}" +
+  ".num{font-variant-numeric:tabular-nums}" +
+  "table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}" +
+  "input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}" +
+  ".bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%;background:var(--accent)}" +
+  ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}" +
+  "</style>";
+
+// The bridge goes after the doctype, so that a page which has one keeps its standards mode.
+function withBridge(html) {
+  const prelude = "<script>(" + panelBridge.toString() + ")();</scr" + "ipt>" +
+    (/<meta\s+name=["']mobi-kit["']\s+content=["']off["']/i.test(html) ? "" : KIT);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  return doctype ? html.slice(0, doctype[0].length) + prelude + html.slice(doctype[0].length) : prelude + html;
+}
+
+// The app hands over the page to show through the WebView's own channel: it
+// evaluates a call of this with the page inside an object. The panel, which
+// has no origin of its own, cannot reach this window, so it cannot replace itself.
+window.__mobiPage = function (envelope) {
+  if (!envelope || typeof envelope.page !== "string" || frame.srcdoc) return;
+  frame.srcdoc = withBridge(envelope.page);
+};
+
+// Whether the page is ready to be asked, and what was asked of it before that.
+// The page is parsed a moment after the host has loaded, and a probe that
+// arrives before it is listening would be lost.
+let pageReady = false;
+let held = [];
+
+// The app's probe of that page: relayed into the panel, which answers for
+// itself. One that comes first is held for the page, a few at most.
+window.__mobiInspect = function (request) {
+  if (!frame.contentWindow) return false;
+  if (!pageReady) { held.push(request); held = held.slice(-8); return true; }
+  frame.contentWindow.postMessage({ mobiInspect: request }, "*");
+  return true;
+};
+
+function reply(id, ok, value) {
+  const answer = { mobiReply: true, id: id };
+  if (ok) answer.value = value; else answer.error = String(value);
+  frame.contentWindow.postMessage(answer, "*");
+}
+
+window.addEventListener("message", (event) => {
+  // What the panel asks for; checked once here, and again by the app.
+  if (event.source !== frame.contentWindow) return;
+  const data = event.data;
+  if (!data || typeof data !== "object") return;
+  // A probe's answer on its way back to the app; nothing else of the kind is listened for.
+  const probed = data.mobiInspected;
+  if (probed && typeof probed === "object") {
+    if (typeof probed.id === "number" && typeof mobi !== "undefined") {
+      mobi.postMessage(JSON.stringify({
+        kind: "inspected",
+        id: probed.id,
+        ok: probed.ok === true,
+        value: typeof probed.value === "string" ? probed.value.slice(0, 12000) : null,
+        error: typeof probed.error === "string" ? probed.error.slice(0, 300) : null,
+      }));
+    }
+    return;
+  }
+  // The page is ready to be asked: what was held for it goes in at once.
+  if (data.mobiReady === true) {
+    pageReady = true;
+    for (const request of held) frame.contentWindow.postMessage({ mobiInspect: request }, "*");
+    held = [];
+    return;
+  }
+  if (typeof data.mobi !== "string" || typeof data.id !== "number") return;
+  const kind = data.mobi;
+  const payload = data.payload && typeof data.payload === "object" ? data.payload : {};
+  let message = null;
+  if (kind === "send" && typeof payload.text === "string" && payload.text.length > 0 && payload.text.length <= 2000) {
+    message = { kind: kind, id: data.id, text: payload.text };
+  } else if (kind === "callTool" && typeof payload.name === "string" && payload.name.length <= 64) {
+    message = { kind: kind, id: data.id, name: payload.name, args: payload.args && typeof payload.args === "object" ? payload.args : {} };
+  } else if (kind === "getState") {
+    message = { kind: kind, id: data.id };
+  } else if (kind === "setState" && typeof payload.state === "string" && payload.state.length <= 8192) {
+    message = { kind: kind, id: data.id, state: payload.state };
+  }
+  if (!message) { reply(data.id, false, "The panel asked for something it may not"); return; }
+  if (typeof mobi === "undefined") { reply(data.id, false, "This panel cannot talk to the app"); return; }
+  mobi.postMessage(JSON.stringify(message));
+});
+
+if (typeof mobi !== "undefined") {
+  // The app's answers to what the panel asked.
+  mobi.onmessage = function (event) {
+    const answer = JSON.parse(event.data);
+    // The feed answers nothing the page asked: it goes straight in, as it is.
+    if (answer.mobiFeed !== undefined) { frame.contentWindow.postMessage({ mobiFeed: answer.mobiFeed }, "*"); return; }
+    reply(answer.id, answer.ok, answer.ok ? answer.value : answer.error);
+  };
+}
+</script>
+</body>
+</html>

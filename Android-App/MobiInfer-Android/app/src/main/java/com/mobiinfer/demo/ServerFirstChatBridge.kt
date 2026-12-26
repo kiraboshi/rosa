@@ -550,6 +550,20 @@ internal class ServerFirstChatBridge {
                 isContextOverflowError(error)
 
         /**
+         * Whether a failed turn is the phone running short of memory for the
+         * model's prefill: the server says so when it refuses to grow its
+         * shared MoE prefill pool below the memory it keeps in reserve, and by
+         * the time it answers it has let go of what it could. A second try may
+         * get the memory once the app has freed what it can.
+         */
+        fun isPrefillMemoryShortage(error: Throwable): Boolean =
+            error is LocalServerChatClient.LocalServerHttpException && error.statusCode == 503 &&
+                error.errorBody.contains(PREFILL_POOL_SHORTAGE)
+
+        /** How the server's message begins when it refused a prefill for want of memory. */
+        const val PREFILL_POOL_SHORTAGE = "Shared MoE prefill pool could not allocate"
+
+        /**
          * Pure routing predicate determining whether the current turn should execute
          * through [LocalServerChatClient] or fall back to the legacy JNI path.
          *

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Looper
+import com.mobiinfer.demo.agent.decision.DecisionSettings
+import com.mobiinfer.demo.agent.online.ModelRoute
+import com.mobiinfer.demo.agent.online.OnlineSettings
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -41,7 +44,12 @@ object ModelPrefsStore {
     const val KEY_XIAOMI_NPU_MMAP_NOTICE_SHOWN = "xiaomi_npu_mmap_notice_shown"
     const val KEY_LEGACY_SNAPDRAGON_NOTICE_SHOWN = "legacy_snapdragon_compat_notice_shown"
     const val KEY_DMA_PACING = "htp_dma_pacing_foreground_enabled"
+    const val KEY_BACKGROUND_RUN = "background_run_enabled"
+    const val KEY_AGENT_ENABLED = "agent_enabled"
+    const val KEY_BRAVE_API_KEY = "brave_search_api_key"
     const val KEY_KV_SNAPSHOT_ENABLED = "kv_snapshot_enabled"
+    const val KEY_ASSISTANT_BUBBLE = "assistant_bubble"
+    const val KEY_ASSISTANT_THREAD = "assistant_thread_id"
     const val KEY_MODEL_SWITCHED = "model_switched"
     const val KEY_ENABLE_THINKING = "enable_thinking"
     const val KEY_SAMPLING_TEMPERATURE = "sampling_temperature"
@@ -548,6 +556,124 @@ object ModelPrefsStore {
 
     internal fun setForegroundDmaPacingEnabled(preferences: SharedPreferences, enabled: Boolean) {
         preferences.edit().putBoolean(KEY_DMA_PACING, enabled).apply()
+    }
+
+    /** On by default: a turn started by the user finishes even after the screen goes away. */
+    fun isBackgroundRunEnabled(context: Context): Boolean =
+        isBackgroundRunEnabled(prefs(context))
+
+    internal fun isBackgroundRunEnabled(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_BACKGROUND_RUN, true)
+
+    fun setBackgroundRunEnabled(context: Context, enabled: Boolean) =
+        setBackgroundRunEnabled(prefs(context), enabled)
+
+    internal fun setBackgroundRunEnabled(preferences: SharedPreferences, enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_BACKGROUND_RUN, enabled).apply()
+    }
+
+    /** Off by default: chat stays plain until the user switches the agent on. */
+    fun isAgentEnabled(context: Context): Boolean =
+        isAgentEnabled(prefs(context))
+
+    internal fun isAgentEnabled(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_AGENT_ENABLED, false)
+
+    fun setAgentEnabled(context: Context, enabled: Boolean) =
+        setAgentEnabled(prefs(context), enabled)
+
+    internal fun setAgentEnabled(preferences: SharedPreferences, enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_AGENT_ENABLED, enabled).apply()
+    }
+
+    /** The Brave Search API key, or null when none is set. It is read here and never written anywhere else. */
+    fun getBraveApiKey(context: Context): String? =
+        getBraveApiKey(prefs(context))
+
+    internal fun getBraveApiKey(preferences: SharedPreferences): String? =
+        preferences.getString(KEY_BRAVE_API_KEY, "")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A blank key removes the stored one. */
+    fun setBraveApiKey(context: Context, key: String?) =
+        setBraveApiKey(prefs(context), key)
+
+    internal fun setBraveApiKey(preferences: SharedPreferences, key: String?) {
+        val cleaned = key?.trim().orEmpty()
+        preferences.edit().apply {
+            if (cleaned.isEmpty()) remove(KEY_BRAVE_API_KEY) else putString(KEY_BRAVE_API_KEY, cleaned)
+        }.apply()
+    }
+
+    /** The online model's key, or null when none is set; shown nowhere and never logged. */
+    fun getOnlineApiKey(context: Context): String? = getOnlineApiKey(prefs(context))
+
+    internal fun getOnlineApiKey(preferences: SharedPreferences): String? =
+        preferences.getString(OnlineSettings.KEY_API_KEY, "")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * A blank key removes the stored one, and with it every conversation's
+     * way to the online model: without a key none can go there, so none is
+     * left marked as if it did.
+     */
+    fun setOnlineApiKey(context: Context, key: String?) = setOnlineApiKey(prefs(context), key)
+
+    internal fun setOnlineApiKey(preferences: SharedPreferences, key: String?) {
+        val cleaned = key?.trim().orEmpty()
+        preferences.edit().apply {
+            if (cleaned.isEmpty()) {
+                remove(OnlineSettings.KEY_API_KEY)
+                remove(ModelRoute.KEY_CONVERSATIONS)
+            } else {
+                putString(OnlineSettings.KEY_API_KEY, cleaned)
+            }
+        }.apply()
+    }
+
+    /** The OpenRouter key the agent's rules are judged with, or null when none is set; shown nowhere and never logged. */
+    fun getOpenRouterApiKey(context: Context): String? = getOpenRouterApiKey(prefs(context))
+
+    internal fun getOpenRouterApiKey(preferences: SharedPreferences): String? =
+        preferences.getString(DecisionSettings.KEY_API_KEY, "")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A blank key removes the stored one. */
+    fun setOpenRouterApiKey(context: Context, key: String?) = setOpenRouterApiKey(prefs(context), key)
+
+    internal fun setOpenRouterApiKey(preferences: SharedPreferences, key: String?) {
+        val cleaned = key?.trim().orEmpty()
+        preferences.edit().apply {
+            if (cleaned.isEmpty()) remove(DecisionSettings.KEY_API_KEY) else putString(DecisionSettings.KEY_API_KEY, cleaned)
+        }.apply()
+    }
+
+    /** Off by default: the bubble appears over other apps only once the user switches it on. */
+    fun isAssistantBubbleEnabled(context: Context): Boolean =
+        isAssistantBubbleEnabled(prefs(context))
+
+    internal fun isAssistantBubbleEnabled(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_ASSISTANT_BUBBLE, false)
+
+    fun setAssistantBubbleEnabled(context: Context, enabled: Boolean) =
+        setAssistantBubbleEnabled(prefs(context), enabled)
+
+    internal fun setAssistantBubbleEnabled(preferences: SharedPreferences, enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ASSISTANT_BUBBLE, enabled).apply()
+    }
+
+    /** Which conversation the assistant bubble writes in; blank until its first message, then the default. */
+    fun getAssistantThreadId(context: Context): String? =
+        getAssistantThreadId(prefs(context))
+
+    internal fun getAssistantThreadId(preferences: SharedPreferences): String? =
+        preferences.getString(KEY_ASSISTANT_THREAD, "")?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun setAssistantThreadId(context: Context, id: String?) =
+        setAssistantThreadId(prefs(context), id)
+
+    internal fun setAssistantThreadId(preferences: SharedPreferences, id: String?) {
+        val cleaned = id?.trim().orEmpty()
+        preferences.edit().apply {
+            if (cleaned.isEmpty()) remove(KEY_ASSISTANT_THREAD) else putString(KEY_ASSISTANT_THREAD, cleaned)
+        }.apply()
     }
 
     fun isKvSnapshotEnabled(context: Context): Boolean =

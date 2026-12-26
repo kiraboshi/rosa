@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The stage beside the chat: what the model is doing, in every figure it
+     has; the run's steps; the last calls. A panel can be moved here from its
+     card and is then shown whole. Inflated into StagePane. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- A panel moved here from the chat, shown at the stage's full height;
+         everything else steps aside for it. -->
+    <LinearLayout
+        android:id="@+id/layout_stage_panel_head"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_stage_panel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:textColor="@color/settings_text_primary"
+            android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_stage_back"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:minHeight="0dp"
+            android:text="@string/stage_back_to_chat"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/stage_panel_slot"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/layout_stage_live_all"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <!-- What the model is doing now, as the pill's first figure says it. -->
+        <TextView
+            android:id="@+id/tv_stage_state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="14dp"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/settings_text_primary"
+            android:textSize="20sp" />
+
+        <!-- Tokens in each of the last sixty seconds. -->
+        <com.mobiinfer.demo.monitor.SparklineView
+            android:id="@+id/spark_stage"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="4dp"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.04"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="4dp"
+            android:text="@string/stage_live"
+            android:textColor="@color/settings_section_header"
+            android:textSize="12sp" />
+
+        <!-- Every figure the pill could show, one to a line. -->
+        <LinearLayout
+            android:id="@+id/layout_stage_live"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp" />
+
+        <!-- The rest scrolls: the run's steps, then the last calls. -->
+        <ScrollView
+            android:id="@+id/scroll_stage"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="10dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.04"
+                    android:paddingStart="16dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="4dp"
+                    android:text="@string/stage_run"
+                    android:textColor="@color/settings_section_header"
+                    android:textSize="12sp" />
+
+                <!-- A tap on a step brings its card into view in the chat. -->
+                <LinearLayout
+                    android:id="@+id/layout_stage_run"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="8dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.04"
+                    android:paddingStart="16dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="4dp"
+                    android:text="@string/stage_calls"
+                    android:textColor="@color/settings_section_header"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/layout_stage_calls"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="16dp" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</merge>

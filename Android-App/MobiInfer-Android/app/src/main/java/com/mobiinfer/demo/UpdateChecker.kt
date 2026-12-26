@@ -45,6 +45,9 @@ data class UpdateInfo(
 sealed interface UpdateCheck {
     data object UpToDate : UpdateCheck
     data object Failed : UpdateCheck
+
+    /** This build has no update manifest configured (a fork); nothing was fetched. */
+    data object Disabled : UpdateCheck
     data class Available(val info: UpdateInfo) : UpdateCheck
 }
 
@@ -105,6 +108,12 @@ object UpdateChecker {
      */
     suspend fun check(context: Context, force: Boolean = false): UpdateCheck =
         withContext(Dispatchers.IO) {
+            val primaryUrl = manifestUrl(context)
+            // A build without a manifest URL must not fall through to the mirror
+            // list: an official APK never fits a fork's package or signature.
+            if (primaryUrl.isBlank()) {
+                return@withContext UpdateCheck.Disabled
+            }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             val preferGlobal = !ApkMirrorSelector.isLikelyChinaLocaleOrTimezone(
@@ -112,7 +121,7 @@ object UpdateChecker {
                 timeZoneId = TimeZone.getDefault().id,
             )
             val candidates = ApkMirrorSelector.orderManifestUrls(
-                primaryUrl = manifestUrl(context),
+                primaryUrl = primaryUrl,
                 fallbackUrls = listOf(ApkMirrorSelector.GLOBAL_MANIFEST_URL),
                 preferGlobal = preferGlobal,
             )

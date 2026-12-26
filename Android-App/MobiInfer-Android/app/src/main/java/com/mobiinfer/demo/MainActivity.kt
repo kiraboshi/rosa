@@ -1,8 +1,12 @@
 package com.mobiinfer.demo
 
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -10,22 +14,35 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.text.Editable
+import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.graphics.Typeface
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ListPopupWindow
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -40,12 +57,45 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
+import com.mobiinfer.demo.LocalServerChatClient
+import com.mobiinfer.demo.agent.AgentRunRenderer
+import com.mobiinfer.demo.agent.AgentChatHost
+import com.mobiinfer.demo.agent.AgentRuntimeProvider
+import com.mobiinfer.demo.agent.AgentTranscript
+import com.mobiinfer.demo.agent.ChatTranscript
+import com.mobiinfer.demo.agent.RunSnapshot
+import com.mobiinfer.demo.agent.SlashCommand
+import com.mobiinfer.demo.agent.device.AccessPrompter
+import com.mobiinfer.demo.agent.device.Capability
+import com.mobiinfer.demo.agent.device.CapabilityText
+import com.mobiinfer.demo.agent.online.ChatRoute
+import com.mobiinfer.demo.agent.online.OnlineSettings
+import com.mobiinfer.demo.agent.online.OnlineTurn
+import com.mobiinfer.demo.agent.secrets.PastedKey
+import com.mobiinfer.demo.agent.secrets.Secrets
+import com.mobiinfer.demo.agent.ui.UiPanel
+import com.mobiinfer.demo.agent.ui.UiPanelPolicy
+import com.mobiinfer.demo.agent.ui.UiPanels
+import com.mobiinfer.demo.agent.userMessage
+import com.mobiinfer.demo.control.ChatScreen
+import com.mobiinfer.demo.control.ControlController
+import com.mobiinfer.demo.control.PendingQuestions
+import com.mobiinfer.demo.control.ScreenBridge
+import com.mobiinfer.demo.control.ScreenCommand
+import com.mobiinfer.demo.control.ScreenCommands
+import com.mobiinfer.demo.control.ScreenState
+import com.mobiinfer.demo.control.WindowTracking
 import com.mobiinfer.demo.imagegen.ImageTool
 import com.mobiinfer.demo.imagegen.SystemPrompts
+import com.mobiinfer.demo.monitor.EnginePill
+import com.mobiinfer.demo.monitor.EngineShade
+import com.mobiinfer.demo.monitor.EngineTelemetry
+import com.mobiinfer.demo.monitor.StagePane
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -55,6 +105,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -170,6 +221,75 @@ class MainActivity : AppCompatActivity() {
     private lateinit var engine: LlamaEngine
     private var generationJob: Job? = null
 
+    // The agent's switch, and how its live run is drawn into the chat list.
+    // The run itself belongs to AgentRuntime and outlives this screen.
+    private lateinit var btnAgent: MaterialButton
+    private lateinit var btnOnline: MaterialButton
+    private var agentRenderer = AgentRunRenderer(
+        AgentRunRenderer.Labels(
+            stopped = { getString(R.string.agent_run_stopped) },
+            failed = { reason -> getString(R.string.agent_run_failed, reason) },
+            fellBack = { getString(R.string.online_fell_back) },
+        ),
+    )
+    // Set by the screen that started the run in progress; a screen rebuilt
+    // meanwhile finds the run's saved items in the list instead.
+    private var agentRunStartedHere = false
+
+    // The assistant's bubble, which runs the agent on a thread of its own.
+    // Text it hands over goes to the agent whatever the Agent toggle says,
+    // until it is sent or given back to the user.
+    private var pendingAssistantSend: String? = null
+    // What the assistant's thread last looked like to this screen.
+    private var assistantRevision = -1
+    /** How the assistant's host reaches this screen while it shows the assistant's thread. */
+    private val assistantScreen = AgentChatHost.Screen { text ->
+        !isFinishing && !isDestroyed && tryAgentSend(text, promptAlreadyListed = false)
+    }
+
+    /**
+     * How the control endpoint reaches this screen: what it shows, and
+     * sending, stopping, opening and drafting as they are done here. Called
+     * on the main thread, and only while the screen is started.
+     */
+    private val controlScreen = object : ChatScreen {
+        override fun snapshot() = ScreenState(
+            resumed = isActivityResumed && !isFinishing && !isDestroyed,
+            conversation = currentConversationId,
+            busy = isBusy(),
+            generating = generationJob?.isActive == true,
+            agentRunning = isAgentRunning(),
+            draft = if (::etInput.isInitialized) etInput.text?.toString() else null,
+            messageCount = messages.size,
+            streaming = (messages.lastOrNull() as? ChatMessage.AiMessage)?.takeIf { it.isGenerating }?.text,
+            shade = engineShade?.isShowing == true,
+            drawer = ::drawerLayout.isInitialized && drawerLayout.isDrawerOpen(GravityCompat.START),
+            stage = stageShown,
+            stagePanel = stagePanel?.first?.title,
+        )
+
+        // A turn going takes a steer through the agent; a plain one takes nothing until it ends, as for the user.
+        override fun send(text: String): Boolean {
+            if (isFinishing || isDestroyed || isLoadingConversation) return false
+            if (isBusy() && !isAgentRunning()) return false
+            sendFromPanel(text)
+            return true
+        }
+
+        override fun cancel() = cancelActiveGeneration()
+
+        override fun openConversation(id: String) = openConversation(id, restoreContext = true)
+
+        override fun newConversation() = startNewConversation()
+
+        override fun setDraft(text: String) {
+            etInput.setText(text)
+            etInput.setSelection(text.length)
+        }
+    }
+    // The chat bubble currently streaming for the agent, or -1.
+    private var agentStreamingId = -1L
+
     private var imageJob: Job? = null
     // Image work must not die with the Activity: leaving the screen (settings,
     // rotation fallback) used to cancel the job and report a failure even
@@ -251,6 +371,27 @@ class MainActivity : AppCompatActivity() {
     private var localApiCapsuleObserverJob: Job? = null
     private var imageApiCapsuleObserverJob: Job? = null
     private var isActivityResumed = false
+    // The live word in the toolbar on what the engine is doing, and the
+    // dashboard it opens.
+    private var enginePillJob: Job? = null
+    private lateinit var tvEnginePill: TextView
+    private lateinit var closeEngineShade: androidx.activity.OnBackPressedCallback
+    private var engineShade: EngineShade? = null
+    private var engineTelemetry: EngineTelemetry? = null
+
+    /** The dashboard's last reading, for the pill's figures that only native and the server know. */
+    private var enginePillReading: EngineTelemetry.Reading? = null
+    private lateinit var enginePill: EnginePill
+
+    // The stage beside the chat, on a screen wide enough for both.
+    private lateinit var stagePane: StagePane
+    private var stageShown = false
+
+    /** The panel shown in the stage, and the call that made it, for as long as it is there. */
+    private var stagePanel: Pair<UiPanel, String>? = null
+    // True between onStart and onStop. The keep-alive notification is only
+    // wanted while a run continues with none of this Activity on screen.
+    private var isActivityStarted = false
     private var isTopResumed = true
     private var navigatingInternalActivity = false
 
@@ -446,7 +587,15 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_main)
         updateWindowOrientation(resources.configuration)
-        findViewById<AdaptiveColumnLayout>(R.id.main_column).maxWidthDp = 640
+        findViewById<AdaptiveColumnLayout>(R.id.main_column).apply {
+            maxWidthDp = 640
+            // The stage beside the chat, wherever the screen is wide enough for both; the column says how wide it is.
+            roomForStage = true
+            onStage = ::setStageWidth
+        }
+        stagePane = findViewById(R.id.stage_pane)
+        stagePane.onBack = { leaveStage() }
+        stagePane.onStep = ::scrollToToolCall
 
         // Edge-to-edge: pad the root content for status/nav bars and the IME
         // so the bottom input bar follows the soft keyboard up. Without this,
@@ -489,10 +638,12 @@ class MainActivity : AppCompatActivity() {
 
         setupClickListeners()
         initEngine()
+        AssistantBubbleService.sync(this)
 
         if (savedInstanceState == null) {
             handleIncomingShareIntent(intent)
         }
+        takeAssistantRequest()
 
         // Silent once-a-day check; the manual entry is in the drawer footer.
         otaUpdateCoordinator.checkForUpdates(manual = false)
@@ -571,6 +722,46 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingShareIntent(intent)
+        takeAssistantRequest()
+        // Brought to front for what the control endpoint queued: nothing else of this screen's life runs then.
+        drainScreenCommands()
+    }
+
+    /**
+     * Hands this screen what the control endpoint queued for it. A command
+     * that opens a conversation is never followed by another at once: the
+     * conversation takes a moment to load, and what comes after it is meant
+     * for the one it opened. So the rest waits for this to run again, which
+     * it does by itself until the queue is empty or its commands have waited
+     * too long.
+     */
+    private fun drainScreenCommands() {
+        if (isFinishing || isDestroyed || !isActivityResumed) return
+        ScreenCommands.queue.drain(System.currentTimeMillis(), ready = { !isBusy() && !isLoadingConversation }) { command ->
+            when (command) {
+                is ScreenCommand.Open -> openConversation(command.conversation, restoreContext = true)
+                is ScreenCommand.Send -> sendFromPanel(command.text)
+                is ScreenCommand.NewChat -> startNewConversation()
+            }
+        }
+        if (ScreenCommands.queue.size > 0) {
+            window.decorView.postDelayed({ drainScreenCommands() }, SCREEN_COMMAND_POLL_MS)
+        }
+    }
+
+    /**
+     * While the control endpoint is on, the inflater this screen hands out
+     * notes every dialog made with it, so the endpoint can list and tap the
+     * dialog's controls. With the endpoint off it is the one it always was.
+     */
+    override fun getSystemService(name: String): Any? {
+        val given = super.getSystemService(name)
+        return if (Context.LAYOUT_INFLATER_SERVICE == name && ControlController.isRunning) {
+            // While the control endpoint is on, the inflater this screen hands out notes the dialogs made for it.
+            WindowTracking.inflateThrough(this, given as? LayoutInflater)
+        } else {
+            given
+        }
     }
 
     private fun handleIncomingShareIntent(incoming: Intent?) {
@@ -586,6 +777,8 @@ class MainActivity : AppCompatActivity() {
         btnImage = findViewById(R.id.btn_image)
         btnDocument = findViewById(R.id.btn_document)
         btnThink = findViewById(R.id.btn_think)
+        btnAgent = findViewById(R.id.btn_agent)
+        btnOnline = findViewById(R.id.btn_online)
         layoutDocumentAttachment = findViewById(R.id.layout_document_attachment)
         tvDocumentName = findViewById(R.id.tv_document_name)
         tvDocumentMeta = findViewById(R.id.tv_document_meta)
@@ -604,6 +797,25 @@ class MainActivity : AppCompatActivity() {
         appBarLayout = findViewById(R.id.appBarLayout)
         tvTitle = findViewById(R.id.tv_title)
         tvTitleModel = findViewById(R.id.tv_title_model)
+        tvEnginePill = findViewById(R.id.tv_engine_pill)
+        tvEnginePill.setOnClickListener { showEngineShade() }
+        enginePill = EnginePill(enginePillWords())
+        // The log of the calls both models take is made from the start, so that the first turn is in it.
+        AgentRuntimeProvider.callLog(applicationContext)
+        // The pill keeps a steady share of its row, so that the model's name beside it
+        // does not move as its figures turn over. With the stage beside the chat the row is wider, and so is its share.
+        (tvEnginePill.parent as View).addOnLayoutChangeListener { row, _, _, _, _, _, _, _, _ ->
+            val room = minOf(
+                (row.width * ENGINE_PILL_SHARE).toInt(),
+                ((if (stageShown) ENGINE_PILL_WIDE_MOST_DP else ENGINE_PILL_MOST_DP) * resources.displayMetrics.density).toInt(),
+            )
+            if (tvEnginePill.minWidth != room) {
+                tvEnginePill.minWidth = room
+                tvEnginePill.maxWidth = room
+            }
+        }
+        // Back closes the dashboard while it is open, and does nothing else here.
+        closeEngineShade = onBackPressedDispatcher.addCallback(this, enabled = false) { engineShade?.hide() }
         syncSelectedModelUi()
         loadingOverlay = findViewById(R.id.loading_overlay)
         tvLoadingText = findViewById(R.id.tv_loading_text)
@@ -649,6 +861,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** What a panel's button sent: it goes to the agent as if the user typed it. */
+    private fun sendFromPanel(text: String) {
+        if (isProcessingVideo) {
+            Toast.makeText(this, R.string.toast_wait_video, Toast.LENGTH_SHORT).show()
+        } else {
+            etInput.setText(text)
+            handleUserInput()
+        }
+    }
+
     private fun setupRecyclerView() {
         chatAdapter = ChatAdapter(
             MarkdownRenderer.create(this),
@@ -669,7 +891,10 @@ class MainActivity : AppCompatActivity() {
             // A draw is not part of the llama stream: without this the stop
             // button left the image job running for its full minute.
             cancelImageJob()
+            // Nor is an agent run: it ends its turn and keeps what it produced.
+            AgentRuntimeProvider.peek()?.abort()
         }
+        startAgentRendering()
         chatAdapter.setOnImageClick { path -> ImageViewer.show(this, path) }
         chatAdapter.setOnImageLongClick { path -> ImageViewer.saveToGallery(this, path) }
         chatAdapter.setOnImageReseed { id -> reseedImageGeneration(id) }
@@ -708,6 +933,18 @@ class MainActivity : AppCompatActivity() {
                 handleUserInput()
             }
         }
+        // The panels the agent designs: what their buttons send goes as a suggestion does.
+        chatAdapter.uiPanels = UiPanels(
+            this,
+            send = ::sendFromPanel,
+            callTool = { name, args -> AgentRuntimeProvider.get(applicationContext).call(name, args)?.let(UiPanelPolicy::forPanel) },
+            again = { container ->
+                // A panel let go in the stage is asked for there again; one in a card, by its card.
+                if (container === stagePane.panelSlot) showStagePanelAgain() else chatAdapter.showPanelAgain(container)
+            },
+            // The feed, when a panel asks for it; it does not wake the agent for that.
+            feed = { AgentRuntimeProvider.peek()?.panelFeed() },
+        )
         chatAdapter.setOnSuggestionImageClick {
             when {
                 isBusy() -> explainBusy()
@@ -798,7 +1035,13 @@ class MainActivity : AppCompatActivity() {
      * Shows [id] in the chat and, when [restoreContext] is set, replays its
      * history into the engine so follow-up turns keep their context.
      */
-    private fun cancelActiveGeneration() {
+    /**
+     * Ends the plain chat turn in flight. With [keepAgentRunFor] set to the id
+     * of the conversation a rebuilt screen is opening again, the agent run
+     * going there is left alone: it belongs to the process, not to the screen,
+     * and is about to be drawn by the new one.
+     */
+    private fun cancelActiveGeneration(keepAgentRunFor: String? = null) {
         val job = generationJob
         if (job != null && job.isActive) {
             if (::engine.isInitialized) {
@@ -807,6 +1050,10 @@ class MainActivity : AppCompatActivity() {
             job.cancel()
         }
         generationJob = null
+        // An agent run is not this job; it ends through its own handle.
+        val runtime = AgentRuntimeProvider.peek()
+        if (keepAgentRunFor == null || runtime?.snapshot?.value?.sessionId != keepAgentRunFor) runtime?.abort()
+        syncBackgroundRunService()
     }
 
     /**
@@ -820,6 +1067,25 @@ class MainActivity : AppCompatActivity() {
         imageJob?.cancel()
         imageJob = null
         imageGenerationToken++
+        syncBackgroundRunService()
+    }
+
+    /** True while a chat turn, a plain image draw, or an agent run is still producing output. */
+    private fun hasActiveRunWork(): Boolean =
+        generationJob?.isActive == true || imageJob?.isActive == true || isAgentRunning()
+
+    /**
+     * Keeps the keep-alive foreground service in step with the work in flight:
+     * up while a run continues with the screen gone, down the moment the work
+     * ends or the user returns.
+     */
+    private fun syncBackgroundRunService() {
+        val hold = BackgroundRunPolicy.shouldHoldService(
+            backgroundRunEnabled = LlamaEngine.isBackgroundRunEnabled(applicationContext),
+            workActive = hasActiveRunWork(),
+            activityVisible = isActivityStarted,
+        ) && !AssistantBubbleService.isRunning
+        if (hold) BackgroundRunService.start(this) else BackgroundRunService.stop(this)
     }
 
     private fun showConversationStorageError() {
@@ -839,12 +1105,20 @@ class MainActivity : AppCompatActivity() {
         // it keeps running against a cleared message list (wasted compute, and
         // the new chat's input stays disabled until it finishes). The draw goes
         // with it: its result would otherwise land in the new conversation.
+        // An agent run of the conversation being opened again is the exception:
+        // a rebuilt screen finds it going and picks it up below.
         cancelBottomSettleAnchor()
-        cancelActiveGeneration()
+        cancelActiveGeneration(keepAgentRunFor = id)
         cancelActiveImagePrefill()
         cancelImageJob()
         conversationLoadJob?.cancel()
         val loadToken = ++conversationLoadToken
+        // Whatever the agent drew belonged to the conversation being left.
+        agentRenderer.reset()
+        agentRunStartedHere = false
+        agentStreamingId = -1L
+        // Another conversation from here on, until this one is on screen.
+        AgentRuntimeProvider.peekHost()?.hideScreen(assistantScreen)
         // The selection is global, but leaving an image conversation for a chat
         // one leaves the multi-GB image stack resident with nothing to use it.
         // Drop it when the model that is selected now is not the loaded one.
@@ -857,6 +1131,9 @@ class MainActivity : AppCompatActivity() {
             persistCurrentConversation()
         }
         currentConversationId = id
+        refreshOnlineChip()
+        // A panel in the stage belongs to the chat that was on screen; another conversation does not inherit it.
+        leaveStage()
         isImagePrefilled = false
         pendingImageProcessingMs = null
         clearAttachedDocument()
@@ -896,11 +1173,13 @@ class MainActivity : AppCompatActivity() {
         messages.clear()
         chatAdapter.submitList(emptyList())
         enableInput(false)
+        // The assistant's thread before a word was said in it has nothing on disk: an empty conversation of its own, not a damaged one.
+        val asAssistantThread = id == AgentRuntimeProvider.peekHost()?.thread()
         conversationLoadJob = lifecycleScope.launch {
             val (loaded, list, selectionSaved) = withContext(ConversationStore.ioDispatcher) {
-                val msgs = ConversationStore.loadOrNull(appCtx, id)
-                val saved = msgs != null && runCatching { ConversationStore.setCurrentId(appCtx, id) }.isSuccess
-                Triple(msgs, ConversationStore.list(appCtx), saved)
+                val onDisk = ConversationStore.loadOrNull(appCtx, id)
+                val msgs = onDisk ?: if (asAssistantThread && ConversationStore.isUnwritten(appCtx, id)) mutableListOf() else null
+                Triple(msgs, ConversationStore.list(appCtx), msgs != null && runCatching { ConversationStore.setCurrentId(appCtx, id) }.isSuccess)
             }
             if (loadToken != conversationLoadToken || isDestroyed || isFinishing) return@launch
             if (!selectionSaved) showConversationStorageError()
@@ -926,7 +1205,24 @@ class MainActivity : AppCompatActivity() {
             chatAdapter.submitList(messages.toList())
             conversationAdapter.submit(list, currentConversationId)
 
-            pendingRestore = restoreContext && loaded.isNotEmpty()
+            // A run that outlived the last screen, still going or ended unsaved,
+            // is drawn as it stands. It owns the engine meanwhile, and at its end
+            // hands the finished conversation over, so there is nothing to replay.
+            val run = runAwaitingScreen(id)
+            if (run != null) renderAgentRun(run)
+
+            pendingRestore = restoreContext && loaded.isNotEmpty() && run == null
+            // Showing the assistant's thread: its bubble leaves runs here to
+            // this screen from now on.
+            if (id == AgentRuntimeProvider.peekHost()?.thread()) syncAssistantScreen()
+            val handedOver = pendingAssistantSend
+            if (handedOver != null) {
+                // The model may still be catching up with this thread; the send waits for that.
+                contextRefreshJob?.join()
+                if (loadToken != conversationLoadToken || isDestroyed || isFinishing || pendingAssistantSend != handedOver) return@launch
+                etInput.setText(handedOver)
+                handleUserInput(forceAgent = true)
+            }
             if (pendingRestore &&
                 ::engine.isInitialized &&
                 engine.state.value is LlamaState.ModelReady &&
@@ -1203,6 +1499,15 @@ class MainActivity : AppCompatActivity() {
             engine.setEnableThinking(next)
             refreshThinkButton()
         }
+        btnAgent.setOnClickListener {
+            LlamaEngine.setAgentEnabled(applicationContext, !LlamaEngine.isAgentEnabled(applicationContext))
+            refreshAgentToggle()
+            refreshSendButtonState()
+        }
+        btnOnline.setOnClickListener {
+            val conversation = currentConversationId ?: return@setOnClickListener
+            switchOnlineModel(conversation, say = false)
+        }
         findViewById<View>(R.id.btn_language).setOnClickListener {
             val languages = LocaleManager.AppLanguage.entries
             AlertDialog.Builder(this)
@@ -1216,7 +1521,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 .show()
         }
-        btnSend.setOnClickListener { if (isBusy()) explainBusy() else handleUserInput() }
+        // While an agent runs, Send hands the text to it as steering.
+        btnSend.setOnClickListener { if (isAgentRunning() || !isBusy()) handleUserInput() else explainBusy() }
         tvTitleModel.setOnClickListener { showModelSelector() }
         btnModelSelect.setOnClickListener { showModelSelector() }
         btnModelManager.setOnClickListener {
@@ -1475,6 +1781,8 @@ class MainActivity : AppCompatActivity() {
     private fun initEngine() {
         lifecycleScope.launch(Dispatchers.Default) {
             engine = LlamaEngine.getInstance(applicationContext)
+            // When the model cannot get memory for a prefill, the panels are what the app can let go of.
+            engine.releaseMemory = { chatAdapter.uiPanels?.letGoOfAll() }
             withContext(Dispatchers.Main) {
                 updateDmaPaceMode(resumed = isActivityResumed)
                 observeEngineState()
@@ -1517,6 +1825,23 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        enginePillJob?.cancel()
+        enginePillJob = lifecycleScope.launch {
+            var tick = 0
+            while (isActive) {
+                val onPhone = ::engine.isInitialized && engine.decodeMeter.reading().active
+                // The online model's stream moves just as fast while it answers.
+                val active = onPhone || enginePillReading?.online?.decode?.active == true
+                if (isActivityResumed) {
+                    // The figures only native and the server know are read off the main thread every second.
+                    if (tick % 2 == 0) refreshEnginePillReading()
+                    renderEnginePill()
+                }
+                tick++
+                // Nothing moves quickly while no call is in flight.
+                delay(if (active) ENGINE_PILL_MS else ENGINE_PILL_REST_MS)
+            }
+        }
         engineStateObserverJob?.cancel()
         engineStateObserverJob = lifecycleScope.launch {
             engine.state.collect { state ->
@@ -1551,6 +1876,13 @@ class MainActivity : AppCompatActivity() {
                     is LlamaState.ModelReady -> {
                         isModelReady = true
                         showLoading(false)
+                        // Between two turns of an agent run. The run owns the
+                        // engine until it ends: nothing to sync or restore here,
+                        // and the user may keep typing to steer it.
+                        if (isAgentRunning()) {
+                            enableInput(true)
+                            return@collect
+                        }
                         if (generationJob?.isActive != true &&
                             contextRefreshJob?.isActive != true &&
                             imagePrefillJob?.isActive != true &&
@@ -1596,9 +1928,14 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     is LlamaState.ProcessingSystemPrompt,
-                    is LlamaState.ProcessingUserPrompt,
+                    is LlamaState.ProcessingUserPrompt -> {
+                        // An agent turn passes through these too; the composer stays open to steer it.
+                        if (!isAgentRunning()) enableInput(false)
+                    }
                     is LlamaState.Generating -> {
-                        enableInput(false)
+                        // While an agent runs, each turn flips the state to Generating;
+                        // the composer stays open so the user can steer.
+                        if (!isAgentRunning()) enableInput(false)
                     }
                     is LlamaState.PrefillingImage -> {
                         isModelReady = true
@@ -1627,7 +1964,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshSendButtonState() {
         if (!::btnSend.isInitialized || !::etInput.isInitialized) return
-        val busy = isBusy() || isProcessingVideo || !etInput.isEnabled
+        // A run going does not make text wait: typed now, it steers the agent.
+        val busy = (!isAgentRunning() && isBusy()) || isProcessingVideo || !etInput.isEnabled
         val canSend = ImageAttachmentComposerState.canSend(
             inputText = etInput.text?.toString().orEmpty(),
             stage = currentImageStage(),
@@ -1665,12 +2003,13 @@ class MainActivity : AppCompatActivity() {
         refreshSendButtonState()
     }
 
-    /** True while a draw, image prefill, context refresh, or stream owns the chat. */
+    /** True while a draw, image prefill, context refresh, agent run, or stream owns the chat. */
     private fun isBusy(): Boolean =
         imageJob?.isActive == true ||
             generationJob?.isActive == true ||
             imagePrefillJob?.isActive == true ||
             contextRefreshJob?.isActive == true ||
+            isAgentRunning() ||
             isLoadingConversation ||
             isInlineModelLoad ||
             isQuietReload ||
@@ -1721,6 +2060,7 @@ class MainActivity : AppCompatActivity() {
         val supportsThinking = LlamaEngine.getSelectedModel(applicationContext).supportsThinking
         btnThink.visibility = if (supportsThinking) View.VISIBLE else View.GONE
         if (supportsThinking) refreshThinkButton()
+        refreshAgentToggle()
         refreshImageModeUi()
         refreshSendButtonState()
     }
@@ -1753,6 +2093,7 @@ class MainActivity : AppCompatActivity() {
         if (model.supportsThinking) {
             refreshThinkButton()
         }
+        refreshAgentToggle(model)
         // A model switch may cross the chat/image boundary (or pick a different
         // image checkpoint): drop the stale image engine and re-sync the UI.
         if (imageStackCoordinator.loadedImageModelId != null &&
@@ -1770,6 +2111,174 @@ class MainActivity : AppCompatActivity() {
         tvTitleModel.text = getString(R.string.model_label, modelName)
         tvTitleModel.contentDescription = switchHint
         btnModelSelect.contentDescription = switchHint
+    }
+
+    /**
+     * The pill in the toolbar on what the engine is doing: the figure of the
+     * moment, and after it as many of the other figures of the execution as
+     * fit, each with its turn ([EnginePill]). The speed and the prompt's
+     * progress are the meter's own, read at once; the rest is the dashboard's
+     * last reading.
+     */
+    private fun renderEnginePill() {
+        if (!::engine.isInitialized || !::tvEnginePill.isInitialized || !::enginePill.isInitialized) return
+        // With no model on the phone the pill is still the online model's, once a key is saved for it.
+        val onPhone = !LlamaEngine.loadedModelId.isNullOrBlank()
+        val online = enginePillReading?.online != null
+        tvEnginePill.visibility = if (onPhone || online) View.VISIBLE else View.GONE
+        if (!onPhone && !online) return
+        val decode = engine.decodeMeter.reading()
+        val facts = EnginePill.Facts.of(engine.state.value, decode, engine.prefillProgress.value, enginePillReading)
+        val line = enginePill.line(facts, SystemClock.uptimeMillis(), ::pillFits)
+        tvEnginePill.setTextColor(
+            ContextCompat.getColor(this, if (facts.decode.active) R.color.monitor_dot_serving else R.color.on_surface_variant),
+        )
+        if (line.parts.none { it.warn }) {
+            tvEnginePill.text = line.text
+            return
+        }
+        // A figure that is a warning is coloured as one, where it lies in the line.
+        val warning = ContextCompat.getColor(this, R.color.monitor_dot_error)
+        tvEnginePill.text = SpannableString(line.text).apply {
+            var at = 0
+            for (part in line.parts) {
+                if (part.warn) setSpan(ForegroundColorSpan(warning), at, at + part.text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                at += part.text.length + EnginePill.SEPARATOR.length
+            }
+        }
+    }
+
+    /** Whether [text] fits in the pill as laid out; until it is laid out, nothing but its first figure does. */
+    private fun pillFits(text: String): Boolean {
+        // A little is left over: the pill's figures are tabular, which the paint does not know.
+        val room = (tvEnginePill.width - tvEnginePill.paddingLeft - tvEnginePill.paddingRight) * ENGINE_PILL_SLACK
+        return room > 0 && tvEnginePill.paint.measureText(text) <= room
+    }
+
+    /** Reads what only native and the server know, for the pill; a reading that fails leaves the last one standing. */
+    private suspend fun refreshEnginePillReading() {
+        if (!::engine.isInitialized) return
+        // Without a model on the phone there is still the online model's side to read, once a key is saved for it.
+        if (LlamaEngine.loadedModelId.isNullOrBlank() && ModelPrefsStore.getOnlineApiKey(applicationContext) == null) return
+        val telemetry = engineTelemetry?.takeIf { it.engine === engine } ?: newEngineTelemetry()
+        try {
+            enginePillReading = telemetry.read()
+            renderStage()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "The dashboard's reading failed; the pill keeps the last one", e)
+        }
+    }
+
+    /** The dashboard's reading for this engine, asked each time for the online model's side and the calls both models took. */
+    private fun newEngineTelemetry(): EngineTelemetry = EngineTelemetry(applicationContext, engine).also { made ->
+        made.online = { AgentRuntimeProvider.onlineFacts(applicationContext, currentConversationId) }
+        made.calls = { AgentRuntimeProvider.recentCalls(applicationContext, EngineShade.MAX_CALL_ROWS) }
+        engineTelemetry = made
+    }
+
+    /** The stage beside the chat. [widthPx] is its width as the column made room for it: 0 when the chat has the screen to itself. */
+    private fun setStageWidth(widthPx: Int) {
+        if (isDestroyed || isFinishing) return
+        val show = widthPx > 0
+        if (show != stageShown) {
+            stageShown = show
+            // Folding the phone takes the stage away: a panel in it goes back to its card.
+            if (!show) leaveStage()
+            chatAdapter.onOpenInStage = if (show) { item -> openInStage(item) } else null
+            chatAdapter.onStagePanelReplaced = if (show) { item -> openInStage(item) } else null
+            chatAdapter.notifyDataSetChanged()
+        }
+        stagePane.layoutParams = stagePane.layoutParams.apply { this.width = widthPx }
+        stagePane.visibility = if (show) View.VISIBLE else View.GONE
+        renderStage()
+    }
+
+    /** Puts on the stage what the pill knows, the steps of the run on screen, and the last calls. */
+    private fun renderStage() {
+        if (!stageShown || !::engine.isInitialized || !::enginePill.isInitialized) return
+        val reading = enginePillReading
+        val facts = EnginePill.Facts.of(engine.state.value, engine.decodeMeter.reading(), engine.prefillProgress.value, reading)
+        // A run of another conversation is not this screen's to list.
+        val snapshot = AgentRuntimeProvider.peek()?.snapshot?.value?.takeIf { it.sessionId == null || it.sessionId == currentConversationId }
+        stagePane.render(facts, enginePill, StagePane.steps(snapshot), reading?.calls.orEmpty())
+    }
+
+    /** "Open in stage": the card's panel is shown in the stage, whole, and the card says where it is. */
+    private fun openInStage(item: ChatMessage.ToolCall) {
+        val panel = item.ui ?: return
+        if (!stageShown || (stagePane.showingPanel && stagePanel?.second == item.callId)) return
+        leaveStage()
+        stagePanel = panel to item.callId
+        chatAdapter.stageCallId = item.callId
+        chatAdapter.showToolCall(item.callId)
+        stagePane.showPanel(item.name)
+        chatAdapter.uiPanels?.show(stagePane.panelSlot, panel, item.callId)
+    }
+
+    /** The panel in the stage, if any, goes back to its card, which shows it again when it is drawn. */
+    private fun leaveStage() {
+        val (_, callId) = stagePanel ?: return
+        stagePanel = null
+        chatAdapter.uiPanels?.release(stagePane.panelSlot)
+        chatAdapter.stageCallId = null
+        chatAdapter.showToolCall(callId)
+        stagePane.hidePanel()
+    }
+
+    /** The stage's panel was let go for a newer one: asked for again, it is shown in the stage as before. */
+    private fun showStagePanelAgain() {
+        val (panel, callId) = stagePanel ?: return
+        chatAdapter.uiPanels?.show(stagePane.panelSlot, panel, callId)
+    }
+
+    /** A tap on a step of the run in the stage brings that card into view in the chat. */
+    private fun scrollToToolCall(callId: String) {
+        val position = chatAdapter.currentList.indexOfFirst { it is ChatMessage.ToolCall && it.callId == callId }
+        if (position < 0) return
+        (recyclerChat.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, recyclerChat.height / 4)
+    }
+
+    /** The pill's words, from the app's strings. */
+    private fun enginePillWords() = EnginePill.Words(
+        idle = getString(R.string.engine_pill_idle),
+        loading = getString(R.string.engine_pill_loading),
+        generating = getString(R.string.engine_pill_generating),
+        error = getString(R.string.engine_pill_error),
+        unloading = getString(R.string.engine_pill_unloading),
+        kvInRam = getString(R.string.engine_pill_kv_ram),
+        rate = { getString(R.string.engine_pill_rate, it) },
+        reading = { processed, total -> getString(R.string.engine_pill_reading, processed, total) },
+        cached = { getString(R.string.engine_pill_cached, it) },
+        context = { used, window -> getString(R.string.engine_pill_context, used, window) },
+        experts = { getString(R.string.engine_pill_experts, it) },
+        window = { slots, widest -> getString(R.string.engine_pill_window, slots, widest) },
+        cacheOnFlash = { getString(R.string.engine_pill_kv_flash, it) },
+        cacheTrimmed = { getString(R.string.engine_pill_kv_trimmed, it) },
+        free = { getString(R.string.engine_pill_free, it) },
+        thermal = { getString(R.string.engine_pill_thermal, it) },
+        lastCall = { tokens, speed -> getString(R.string.engine_pill_last, tokens, speed) },
+        firstToken = { getString(R.string.engine_pill_first_token, it) },
+        npu = { getString(R.string.engine_pill_npu, it) },
+        online = { getString(R.string.online_reply_label, it) },
+    )
+
+    /** Drops the dashboard over the chat; it is made the first time it is asked for. */
+    private fun showEngineShade() {
+        if (!::engine.isInitialized || isFinishing || isDestroyed) return
+        hideKeyboard()
+        val telemetry = engineTelemetry?.takeIf { it.engine === engine } ?: newEngineTelemetry()
+        val shade = engineShade ?: EngineShade(this).also { made ->
+            // Above everything in the chat, the input bar included.
+            findViewById<ViewGroup>(R.id.chat_root).addView(
+                made,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            made.onShowing = { showing -> closeEngineShade.isEnabled = showing }
+            engineShade = made
+        }
+        shade.show(telemetry)
     }
 
     /** Toolbar dropdown that changes [selectedModelId] only (lazy loading). */
@@ -1791,7 +2300,11 @@ class MainActivity : AppCompatActivity() {
         }
         popup.setAdapter(popupAdapter)
         popup.isModal = true
-        popup.width = (resources.displayMetrics.widthPixels * 0.8f).toInt()
+        // Most of the screen, but no wider than a menu needs to be on a wide one.
+        popup.width = minOf(
+            (resources.displayMetrics.widthPixels * 0.8f).toInt(),
+            (MODEL_MENU_MOST_DP * resources.displayMetrics.density).toInt(),
+        )
         popup.setOnItemClickListener { _, _, position, _ ->
             popup.dismiss()
             val model = models[position]
@@ -2019,6 +2532,7 @@ class MainActivity : AppCompatActivity() {
                 // draw (model switch, leaving an image conversation) had no
                 // place to run and left the stack resident for good.
                 imageJob = null
+                syncBackgroundRunService()
                 imageStackCoordinator.releaseImageEngineIfPending()
             }
         }
@@ -2477,8 +2991,12 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 // Stop cancels the stream. A chat switch also replaces its owner.
                 withContext(NonCancellable + Dispatchers.Main) {
-                    if (generationJob !== selfJob || isDestroyed) return@withContext
-                    generationJob = null
+                    val owned = generationJob === selfJob
+                    if (owned) {
+                        generationJob = null
+                        syncBackgroundRunService()
+                    }
+                    if (!owned || isDestroyed) return@withContext
                     updateAiStatus(aiMsgId, null)
                     val reply = text.toString().ifBlank { getString(R.string.tool_image_done_no_reply) }
                     setAiText(aiMsgId, reply, isGenerating = false)
@@ -2538,6 +3056,59 @@ class MainActivity : AppCompatActivity() {
         val on = LlamaEngine.getEnableThinking(this)
         btnThink.isChecked = on
         btnThink.alpha = 1f
+    }
+
+    /**
+     * The agent switch is offered for chat models. It can be changed only while
+     * the loaded model has the loopback server the harness runs on; until then
+     * it shows the stored state, dimmed.
+     */
+    private fun refreshAgentToggle(model: ModelInfo = LlamaEngine.getSelectedModel(applicationContext)) {
+        val offered = !model.isImage && !model.isTts
+        // A conversation switched to the online model needs no model loaded; anything else runs on the loopback server.
+        val capable = offered && ((::engine.isInitialized && engine.hasLoopbackServer) || goesOnline())
+        btnAgent.visibility = if (offered) View.VISIBLE else View.GONE
+        btnAgent.isChecked = offered && LlamaEngine.isAgentEnabled(applicationContext)
+        btnAgent.isEnabled = capable
+        btnAgent.alpha = if (capable) 1f else 0.38f
+        refreshOnlineChip(offered)
+    }
+
+    /** True while the conversation shown is switched to the online model, and the user has not switched that off. */
+    private fun goesOnline(): Boolean = AgentRuntimeProvider.routeOf(applicationContext, currentConversationId) == ChatRoute.ONLINE
+
+    /**
+     * Switches [conversation] between the phone and the online model, from the
+     * next turn. The chip shows the result by its state; /online, typed, is
+     * told it aloud ([say]). Turning the online model on asks the user's leave.
+     */
+    private fun switchOnlineModel(conversation: String, say: Boolean) {
+        lifecycleScope.launch {
+            val model = OnlineSettings.from(applicationContext).model
+            when (AgentRuntimeProvider.switchOnlineModel(applicationContext, conversation)) {
+                AgentRuntimeProvider.OnlineSwitch.TURNED_ON -> if (say) toast(R.string.online_switched_on, model)
+                AgentRuntimeProvider.OnlineSwitch.TURNED_OFF -> if (say) toast(R.string.online_switched_off, model)
+                AgentRuntimeProvider.OnlineSwitch.NO_KEY -> toast(R.string.online_chip_no_key)
+                AgentRuntimeProvider.OnlineSwitch.DENIED -> toast(R.string.online_chip_denied)
+                AgentRuntimeProvider.OnlineSwitch.NOT_CHANGED -> Unit
+            }
+            refreshOnlineChip()
+        }
+    }
+
+    private fun toast(@StringRes text: Int, vararg args: Any) = Toast.makeText(this, getString(text, *args), Toast.LENGTH_LONG).show()
+
+    /**
+     * The Online chip beside the agent's: shown once a key is saved for the online model. It
+     * says whether this conversation goes there, and switching it is what asks the user's leave.
+     */
+    private fun refreshOnlineChip(offered: Boolean = LlamaEngine.getSelectedModel(applicationContext).let { !it.isImage && !it.isTts }) {
+        val saved = ModelPrefsStore.getOnlineApiKey(applicationContext) != null
+        btnOnline.visibility = if (offered && saved) View.VISIBLE else View.GONE
+        val on = saved && goesOnline()
+        btnOnline.isChecked = on
+        val model = OnlineSettings.from(applicationContext).model
+        btnOnline.contentDescription = getString(if (on) R.string.online_chip_on else R.string.online_chip_off, model)
     }
 
     private fun refreshWelcomeCard(isTextOnly: Boolean) {
@@ -2676,6 +3247,288 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) {
             documentAttachmentCoordinator.handleSelectedDocument(uri)
         }
+    }
+
+    /** Android's answer to the agent's permission request; null when the screen went away first. */
+    private var agentPermissionReply: ((Map<String, Boolean>?) -> Unit)? = null
+
+    private val agentAccess = AgentAccess()
+
+    private val agentPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        agentPermissionReply?.invoke(grants)
+        agentPermissionReply = null
+    }
+
+    /**
+     * The capability guard's way to the user while this screen is in front.
+     * Each question is answered once; a dialog that is dismissed counts as no
+     * answer, and the guard then keeps the capability closed. The question is
+     * opened at the control endpoint as well, where whoever holds its token
+     * may answer it the same way; the dialog then comes down. What Android
+     * asks for itself is not opened there: it belongs to the phone.
+     */
+    private inner class AgentAccess : AccessPrompter {
+
+        private val alive: Boolean get() = !isFinishing && !isDestroyed
+
+        private suspend fun <T : Any> answered(describe: PendingQuestions.Describe<T>?, show: ((T?) -> Unit) -> DialogInterface?): T? {
+            var opened: PendingQuestions.Question? = null
+            try {
+                return withContext(Dispatchers.Main) {
+                    if (!alive) return@withContext null
+                    suspendCancellableCoroutine<T?> { continuation ->
+                        val settled = AtomicBoolean(false)
+                        val settle: (T?) -> Unit = { value ->
+                            if (settled.compareAndSet(false, true) && continuation.isActive) continuation.resumeWith(Result.success(value))
+                        }
+                        val dialog = show(settle)
+                        if (describe != null) {
+                            opened = PendingQuestions.open(
+                                describe,
+                                { value ->
+                                    settle(value)
+                                    runOnUiThread { dialog?.dismiss() }
+                                },
+                                (dialog as? Dialog)?.window?.decorView,
+                            )
+                        }
+                        // The run was stopped while the question was up: take it down too.
+                        continuation.invokeOnCancellation { runOnUiThread { dialog?.dismiss() } }
+                    }
+                }
+            } finally {
+                PendingQuestions.close(opened)
+            }
+        }
+
+        override suspend fun ask(capability: Capability): AccessPrompter.Answer? = answered(
+            PendingQuestions.Describe(
+                kind = PendingQuestions.Describe.CAPABILITY,
+                title = getString(R.string.agent_consent_title, CapabilityText.label(this@MainActivity, capability)),
+                lines = listOf("what" to CapabilityText.purpose(this@MainActivity, capability)),
+                choices = listOf(
+                    PendingQuestions.Describe.ONCE to AccessPrompter.Answer.ONCE,
+                    PendingQuestions.Describe.ALWAYS to AccessPrompter.Answer.ALWAYS,
+                    PendingQuestions.Describe.NO to AccessPrompter.Answer.NO,
+                ),
+                capability = capability.name.lowercase(),
+            ),
+        ) { resolve ->
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(getString(R.string.agent_consent_title, CapabilityText.label(this@MainActivity, capability)))
+                .setMessage(getString(R.string.agent_consent_text, CapabilityText.purpose(this@MainActivity, capability)))
+                .setPositiveButton(R.string.agent_consent_always) { dialog, _ ->
+                    dialog.dismiss()
+                    resolve(AccessPrompter.Answer.ALWAYS)
+                }
+                .setNegativeButton(R.string.agent_consent_no) { dialog, _ ->
+                    dialog.dismiss()
+                    resolve(AccessPrompter.Answer.NO)
+                }
+                .setNeutralButton(R.string.agent_consent_once) { dialog, _ ->
+                    dialog.dismiss()
+                    resolve(AccessPrompter.Answer.ONCE)
+                }
+                .setOnCancelListener { resolve(null) }
+                .show()
+        }
+
+        override suspend fun requestPermissions(capability: Capability): Boolean {
+            if (capability.permissions.all { granted(it) }) return true
+            val grants = answered<Map<String, Boolean>>(null) { resolve ->
+                agentPermissionReply = { resolve(it) }
+                try {
+                    agentPermissionLauncher.launch(capability.permissions.toTypedArray())
+                } catch (e: Exception) {
+                    agentPermissionReply = null
+                    Log.w(TAG, "Could not ask for ${capability.name}: ${e.message}")
+                    resolve(null)
+                }
+                null
+            }
+            return capability.permissions.all { grants?.get(it) == true }
+        }
+
+        // A change the agent wants to make to itself, with its source there to read in full.
+        override suspend fun approve(title: String, lines: List<Pair<String, String>>, source: String): Boolean = answered(
+            PendingQuestions.Describe(
+                kind = PendingQuestions.Describe.APPROVE,
+                title = title,
+                lines = lines,
+                choices = listOf(
+                    PendingQuestions.Describe.YES to true,
+                    PendingQuestions.Describe.NO to false,
+                ),
+                detail = source,
+            ),
+        ) { resolve ->
+                val body = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    val side = (20 * resources.displayMetrics.density).toInt()
+                    setPadding(side, 0, side, 0)
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = lines.joinToString("\n") { "${it.first}: ${it.second}" }
+                            textSize = 14f
+                        },
+                    )
+                    addView(
+                        ScrollView(this@MainActivity).apply {
+                            addView(
+                                TextView(this@MainActivity).apply {
+                                    text = source
+                                    typeface = Typeface.MONOSPACE
+                                    textSize = 11f
+                                    setTextIsSelectable(true)
+                                    isVerticalScrollBarEnabled = true
+                                },
+                            )
+                        },
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (280 * resources.displayMetrics.density).toInt(),
+                        ),
+                    )
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(title)
+                    .setView(body)
+                    .setPositiveButton(R.string.agent_consent_once) { dialog, _ ->
+                        dialog.dismiss()
+                        resolve(true)
+                    }
+                    .setNegativeButton(R.string.agent_consent_no) { dialog, _ ->
+                        dialog.dismiss()
+                        resolve(false)
+                    }
+                    .setOnCancelListener { resolve(false) }
+                    .show()
+            } ?: false
+
+        override suspend fun confirm(title: String, lines: List<Pair<String, String>>): Boolean = answered(
+            PendingQuestions.Describe(
+                kind = PendingQuestions.Describe.CONFIRM,
+                title = title,
+                lines = lines,
+                choices = listOf(
+                    PendingQuestions.Describe.YES to true,
+                    PendingQuestions.Describe.NO to false,
+                ),
+            ),
+        ) { resolve ->
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(title)
+                    .setMessage(lines.joinToString("\n\n") { "${it.first}: ${it.second}" })
+                    .setPositiveButton(R.string.send) { dialog, _ ->
+                        dialog.dismiss()
+                        resolve(true)
+                    }
+                    .setNegativeButton(R.string.agent_consent_no) { dialog, _ ->
+                        dialog.dismiss()
+                        resolve(false)
+                    }
+                    .setOnCancelListener { resolve(false) }
+                    .show()
+            } ?: false
+
+        // An exact confirmation, with a way to allow the same again when there is one.
+        override suspend fun confirmAllowing(
+            title: String,
+            lines: List<Pair<String, String>>,
+            alwaysLabel: String?,
+        ): AccessPrompter.Always = answered(
+            PendingQuestions.Describe(
+                kind = PendingQuestions.Describe.CONFIRM_ALLOWING,
+                title = title,
+                lines = lines,
+                // Always is spelled as a choice only where the dialog offers it.
+                choices = listOf(
+                    PendingQuestions.Describe.YES to AccessPrompter.Always.YES,
+                    PendingQuestions.Describe.NO to AccessPrompter.Always.NO,
+                ) + if (alwaysLabel != null) {
+                    listOf(PendingQuestions.Describe.ALWAYS to AccessPrompter.Always.ALWAYS)
+                } else {
+                    emptyList()
+                },
+            ),
+        ) { resolve ->
+            val body = TextView(this@MainActivity).apply {
+                text = lines.joinToString("\n\n") { "${it.first}:\n${it.second}" }
+                setTextIsSelectable(true)
+                val density = resources.displayMetrics.density
+                setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
+            }
+            val builder = AlertDialog.Builder(this@MainActivity)
+                .setTitle(title)
+                .setView(body)
+                .setPositiveButton(R.string.agent_consent_once) { dialog, _ ->
+                    dialog.dismiss()
+                    resolve(AccessPrompter.Always.YES)
+                }
+                .setNegativeButton(R.string.agent_consent_no) { dialog, _ ->
+                    dialog.dismiss()
+                    resolve(AccessPrompter.Always.NO)
+                }
+                .setOnCancelListener { resolve(null) }
+            if (alwaysLabel != null) {
+                builder.setNeutralButton(alwaysLabel) { dialog, _ ->
+                    dialog.dismiss()
+                    resolve(AccessPrompter.Always.ALWAYS)
+                }
+            }
+            builder.show()
+        } ?: AccessPrompter.Always.NO
+
+        /** The question on screen; closed from elsewhere when it is answered by typed text. */
+        private var questionDialog: AlertDialog? = null
+
+        override fun dismissQuestion() {
+            questionDialog?.dismiss()
+            questionDialog = null
+        }
+
+        override suspend fun askQuestion(question: String, options: List<String>): String? = answered(
+            if (options.isEmpty()) {
+                PendingQuestions.Describe.free(question, emptyList())
+            } else {
+                PendingQuestions.Describe(PendingQuestions.Describe.ASK, question, emptyList(), options.map { it to it })
+            },
+        ) { resolve ->
+            val builder = AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.agent_toggle)
+                .setMessage(question)
+                .setOnCancelListener { resolve(null) }
+            if (options.isEmpty()) {
+                val input = EditText(this@MainActivity).apply {
+                    hint = getString(R.string.agent_ask_hint)
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                }
+                builder
+                    .setView(input)
+                    .setPositiveButton(R.string.send) { dialog, _ ->
+                        dialog.dismiss()
+                        resolve(input.text?.toString()?.trim()?.takeIf { it.isNotEmpty() })
+                    }
+            } else {
+                builder.setItems(options.toTypedArray()) { dialog, which ->
+                    dialog.dismiss()
+                    resolve(options[which])
+                }
+            }
+            val dialog = builder.show()
+            questionDialog = dialog
+            dialog.setOnDismissListener {
+                if (questionDialog === dialog) {
+                    questionDialog = null
+                }
+            }
+            dialog
+        }
+
+        private fun granted(permission: String): Boolean =
+            ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun handleSelectedMedia(uri: Uri) {
@@ -3115,7 +3968,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleUserInput() {
+    /**
+     * Sends what is typed. With [forceAgent], set for text the assistant's
+     * bubble handed over, it goes to the agent whatever the Agent toggle says.
+     */
+    private fun handleUserInput(forceAgent: Boolean = false, pastedKeyApproved: Boolean = false) {
+        // A line with a slash is for the app; only a lone word counts, so paths stay ordinary text.
+        when (val command = SlashCommand.parse(etInput.text?.toString().orEmpty())) {
+            null -> Unit
+            SlashCommand.New -> {
+                etInput.text = null
+                startNewConversation()
+                return
+            }
+            SlashCommand.Compact -> {
+                etInput.text = null
+                AgentRuntimeProvider.get(applicationContext).requestCompaction()
+                Toast.makeText(this, R.string.agent_compact_queued, Toast.LENGTH_SHORT).show()
+                return
+            }
+            SlashCommand.Tools -> {
+                etInput.text = null
+                showAgentTools()
+                return
+            }
+            SlashCommand.Online -> {
+                etInput.text = null
+                currentConversationId?.let { switchOnlineModel(it, say = true) }
+                return
+            }
+            SlashCommand.Reload -> {
+                etInput.text = null
+                reloadPlugins()
+                return
+            }
+            SlashCommand.Help -> {
+                etInput.text = null
+                showAgentCommands(unknown = null)
+                return
+            }
+            is SlashCommand.Unknown -> {
+                // The text stays in the box; the list shows what the commands are.
+                showAgentCommands(unknown = command.word)
+                return
+            }
+        }
         if (isProcessingVideo) {
             Toast.makeText(this, R.string.toast_wait_video, Toast.LENGTH_SHORT).show()
             return
@@ -3123,9 +4020,29 @@ class MainActivity : AppCompatActivity() {
         val selected = LlamaEngine.getSelectedModel(applicationContext)
         val rawInput = etInput.text?.toString().orEmpty()
         val currentDoc = documentAttachmentCoordinator.attachedDocument
+        // A key pasted into the chat is not sent on as it stands: it would go to the model and stay in this
+        // conversation's file. The user is asked whether to keep it in Secrets and send a reference instead.
+        if (!pastedKeyApproved && PastedKey.inText(rawInput) != null) {
+            askAboutPastedKey(rawInput, forceAgent)
+            return
+        }
         val imageMode = selected.isImage && isImageMode()
         val defaultDocQuestion = getString(R.string.doc_default_question)
         val defaultImageQuestion = getString(R.string.image_only_prompt)
+
+        // With the agent switched on, plain text goes to it: a new run, or, while
+        // one is going, steering that it reads after its current step.
+        if ((forceAgent || LlamaEngine.isAgentEnabled(applicationContext)) &&
+            rawInput.isNotBlank() &&
+            currentDoc == null &&
+            !imageMode &&
+            !selected.isTts &&
+            currentImageStage() is ImageAttachmentStage.Empty &&
+            tryAgentSend(rawInput, promptAlreadyListed = false)
+        ) {
+            pendingAssistantSend = null
+            return
+        }
 
         when (
             val action = ImageAttachmentComposerState.resolveSendAction(
@@ -3191,7 +4108,9 @@ class MainActivity : AppCompatActivity() {
                 val promptOverride = effectiveDoc?.let {
                     DocumentTextExtractor.buildPrompt(it, action.rawUserInput, defaultDocQuestion)
                 }
-                if (canReuseLoadedChatModel(selected)) {
+                // A conversation switched to the online model is answered there, whatever is loaded.
+                val online = !isImagePrefilled && goesOnline()
+                if (online || canReuseLoadedChatModel(selected)) {
                     clearAttachedDocument()
                     sendPrompt(action.userMessage, attachedDoc = effectiveDoc, promptOverride = promptOverride)
                     return
@@ -3643,12 +4562,21 @@ class MainActivity : AppCompatActivity() {
                         }
                     } else if (pendingText != null) {
                         enableInput(true)
-                        sendPrompt(
-                            pendingText,
-                            userMessageAlreadyAdded = true,
-                            attachedDoc = effectivePendingDoc,
-                            promptOverride = pendingPromptOverride
-                        )
+                        // The request that triggered the load goes to the agent when it is
+                        // switched on, or when the assistant's bubble handed it over.
+                        val handedOver = pendingAssistantSend
+                        pendingAssistantSend = null
+                        val agentTakesIt = effectivePendingDoc == null &&
+                            (handedOver != null || LlamaEngine.isAgentEnabled(applicationContext)) &&
+                            tryAgentSend(pendingText, promptAlreadyListed = true)
+                        if (!agentTakesIt) {
+                            sendPrompt(
+                                pendingText,
+                                userMessageAlreadyAdded = true,
+                                attachedDoc = effectivePendingDoc,
+                                promptOverride = pendingPromptOverride
+                            )
+                        }
                     } else {
                         enableInput(true)
                     }
@@ -3661,6 +4589,8 @@ class MainActivity : AppCompatActivity() {
                 runCatching { engine.unloadModel() }
                 withContext(NonCancellable + Dispatchers.Main) {
                     isInlineModelLoad = false
+                    // The text goes back to the user to send again; the toggle applies then.
+                    pendingAssistantSend = null
                     if (hadPendingRestore) pendingRestore = true
                     chatAdapter.clearActiveAiMessage()
                     if (placeholderId >= 0) removeMessage(placeholderId)
@@ -3754,6 +4684,388 @@ class MainActivity : AppCompatActivity() {
         return error.message.orEmpty().ifBlank { getString(android.R.string.dialog_alert_title) }
     }
 
+    // ---- Agent ----------------------------------------------------------------
+    // The run itself belongs to AgentRuntime and outlives this screen; what
+    // follows only hands text to it and keeps the chat list in step with it.
+
+    /** True while the agent runtime has a run going, whichever conversation it belongs to. */
+    private fun isAgentRunning(): Boolean = AgentRuntimeProvider.peek()?.isRunning == true
+
+    /**
+     * Hands [text] to the agent: a new run when the model is loaded and none
+     * is going, steering when one is. Returns false when the plain path should
+     * take the message instead (no model yet, or a run of another conversation).
+     *
+     * With [promptAlreadyListed] the chat list shows this prompt already, added
+     * before a model load; the run brings its own copy, so that one is dropped.
+     */
+    /**
+     * The user typed a key into the chat. It is not sent as it stands: saving
+     * it in Secrets keeps it for a plugin and puts a reference in its place;
+     * the user may still send it as typed, or leave it in the box.
+     */
+    private fun askAboutPastedKey(text: String, forceAgent: Boolean) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.pasted_key_title)
+            .setMessage(R.string.pasted_key_message)
+            .setPositiveButton(R.string.pasted_key_save) { dialog, _ ->
+                dialog.dismiss()
+                val key = PastedKey.inText(text)
+                if (key != null) {
+                    val named = PastedKey.suggestName(Secrets.names(applicationContext))
+                    try {
+                        Secrets.store(applicationContext).put(named, key)
+                    } catch (e: Exception) {
+                        // The class only: a message from the keystore could echo what it was given.
+                        Log.w(TAG, "A pasted key could not be saved: ${e.javaClass.simpleName}")
+                        Toast.makeText(this, R.string.secrets_keystore_failed, Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    etInput.setText(PastedKey.referred(text, named))
+                }
+                handleUserInput(forceAgent)
+            }
+            .setNegativeButton(R.string.pasted_key_send) { dialog, _ ->
+                dialog.dismiss()
+                handleUserInput(forceAgent, pastedKeyApproved = true)
+            }
+            .show()
+    }
+
+    private fun tryAgentSend(text: String, promptAlreadyListed: Boolean): Boolean {
+        val runtime = AgentRuntimeProvider.get(applicationContext)
+        if (runtime.isRunning) {
+            val runningFor = runtime.snapshot.value?.sessionId
+            if (runningFor != null && runningFor != currentConversationId) return false
+            if (runtime.steer(text)) {
+                collapseAppBar()
+                etInput.text = null
+                etInput.clearFocus()
+                hideKeyboard()
+                Toast.makeText(this, R.string.agent_steering_toast, Toast.LENGTH_SHORT).show()
+                return true
+            }
+        }
+        val selected = LlamaEngine.getSelectedModel(applicationContext)
+        val sessionId = currentConversationId ?: return false
+        // A conversation switched to the online model needs nothing loaded. Anything else runs on the
+        // loopback server: without it (a model not on the NPU, or none loaded yet) there is nothing to
+        // run the harness on, and plain chat takes the text.
+        val online = goesOnline()
+        if (!online && (!::engine.isInitialized || !isModelReady || !engine.isReady || loadedModelId != selected.id || !engine.hasLoopbackServer)) {
+            return false
+        }
+
+        val prompt = userMessage(text.trim())
+        if (promptAlreadyListed) {
+            // The copy the list held goes first: the run starts where it stood.
+            val listedIndex = messages.indexOfLast { it is ChatMessage.UserMessage && it.text.trim() == prompt.text }
+            if (listedIndex >= 0) {
+                while (messages.size > listedIndex) messages.removeAt(messages.size - 1)
+            }
+        }
+        // Starting the run draws its first step at once, on this thread, so the screen has to
+        // be the one that started it by then. Marked after, as it was, that step was drawn as
+        // a copy the list already held and the run was then drawn again behind it: every prompt
+        // sent with the model loaded appeared twice.
+        agentRenderer.reset()
+        agentRunStartedHere = true
+        val started = runtime.start(
+            history = ChatTranscript.toAgentMessages(messages),
+            prompt = prompt,
+            sessionId = sessionId,
+            transcript = ConversationStore.agentTranscriptFile(applicationContext, sessionId)?.let { AgentTranscript(it) },
+        )
+        if (!started) {
+            // A run began between the checks above; the text stays with the user, and that run
+            // is drawn the way a screen that finds a run going draws it.
+            agentRunStartedHere = false
+            etInput.setText(text)
+            explainBusy()
+            return true
+        }
+        cancelBottomSettleAnchor()
+        autoFollowStreaming = true
+        collapseAppBar()
+        etInput.text = null
+        etInput.clearFocus()
+        hideKeyboard()
+        CriticalLog.log("agent", "run started in $sessionId: ${messages.size - 1} messages before it")
+        return true
+    }
+
+    /** Hides the keyboard after text was handed to the agent. */
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(etInput.windowToken, 0)
+    }
+
+    private fun showAgentCommands(unknown: String?) {
+        val lines = listOf(
+            R.string.agent_command_new,
+            R.string.agent_command_compact,
+            R.string.agent_command_tools,
+            R.string.agent_command_online,
+            R.string.agent_command_reload,
+            R.string.agent_command_help,
+        ).map { getString(it) }
+        AlertDialog.Builder(this)
+            .setTitle(if (unknown == null) getString(R.string.agent_commands_title) else getString(R.string.agent_unknown_command, unknown))
+            .setItems(lines.toTypedArray(), null)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    /** Reads the agent's plugins again and lists what is running. */
+    private fun reloadPlugins() {
+        lifecycleScope.launch {
+            val report = try {
+                AgentRuntimeProvider.reloadPlugins(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.agent_reload_title)
+                    .setMessage(getString(R.string.agent_reload_failed, e.message ?: e.javaClass.simpleName))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+                return@launch
+            }
+            val running = report.plugins.map { plugin ->
+                val tools = plugin.tools.joinToString(", ") { it.name }.ifEmpty { getString(R.string.agent_reload_no_tools) }
+                "${plugin.manifest.name} ${plugin.manifest.version}: $tools" +
+                    plugin.notes.joinToString("") { " ($it)" }
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(getString(R.string.agent_reload_summary, report.plugins.size, report.failures.size))
+                .setItems((running + report.failures.map { "${it.name}: ${it.problem}" }).toTypedArray(), null)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
+    }
+
+    private fun showAgentTools() {
+        val tools = runCatching { AgentRuntimeProvider.get(applicationContext).describeTools() }.getOrDefault(emptyList())
+        // Each group as it stands in the conversation shown, then what the agent has right now.
+        val groups = runCatching { AgentRuntimeProvider.toolGroups(applicationContext, currentConversationId) }.getOrDefault(emptyList())
+        val lines = groups.map { (group, on) ->
+            getString(if (on) R.string.agent_tools_group_loaded else R.string.agent_tools_group_not_loaded, group.key)
+        } + tools.map { (name, what) -> "$name — $what" }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.agent_tools_title)
+            .setItems(lines.toTypedArray(), null)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    /** Draws the agent's run into the chat list for as long as this screen lives. */
+    private fun startAgentRendering() {
+        lifecycleScope.launch {
+            AgentRuntimeProvider.get(applicationContext).snapshot.collect { snapshot -> renderAgentRun(snapshot) }
+        }
+    }
+
+    private fun renderAgentRun(snapshot: RunSnapshot?) {
+        if (snapshot == null || isLoadingConversation) return
+        // The stage lists the steps of whichever run this screen shows, or none.
+        renderStage()
+        if (snapshot.sessionId != null && snapshot.sessionId != currentConversationId) {
+            // A run of another conversation: nothing of it belongs on this screen.
+            agentRenderer.reset()
+            agentRunStartedHere = false
+            if (!isAgentRunning() && !isBusy()) enableInput(true)
+            return
+        }
+        val runtime = AgentRuntimeProvider.get(applicationContext)
+        val change = agentRenderer.render(
+            messages,
+            snapshot,
+            promptAlreadyListed = !agentRunStartedHere,
+            // A run that ended while no screen was drawing it exists only in the runtime.
+            endedUnseen = !agentRunStartedHere && !runtime.resultTaken,
+            nextId = { messageIdCounter++ },
+        )
+        if (change.structureChanged) {
+            CriticalLog.log("agent", "run drawn from ${change.start} (listed=${change.listed}): ${messages.size} messages after")
+            chatAdapter.submitList(messages.toList()) { if (autoFollowStreaming) scrollToBottom() }
+        } else {
+            for ((id, text) in change.movedText) chatAdapter.updateStreamingText(id, text)
+        }
+        val streaming = change.streamingIds.lastOrNull() ?: -1L
+        if (streaming != agentStreamingId) {
+            // Re-arming on every token would defeat the adapter's render throttle.
+            agentStreamingId = streaming
+            if (streaming >= 0) chatAdapter.setActiveAiMessage(streaming) else chatAdapter.clearActiveAiMessage()
+        }
+        // A rebuilt screen starts with the composer closed. While a run goes on
+        // it stays open: what the user types next steers the run.
+        if (!snapshot.finished && !etInput.isEnabled && isModelReady && ::engine.isInitialized) enableInput(true)
+        persistDuringStreaming()
+        if (change.finished) finishAgentRun(snapshot, change)
+    }
+
+    /**
+     * The runtime's run when a rebuilt screen opening [id] has to draw it: one
+     * still going, or one that ended before any screen took its result. Null
+     * when the run belongs to another conversation or is already saved.
+     */
+    private fun runAwaitingScreen(id: String?): RunSnapshot? {
+        val runtime = AgentRuntimeProvider.peek() ?: return null
+        val snapshot = runtime.snapshot.value ?: return null
+        if (snapshot.sessionId != id) return null
+        return if (snapshot.finished && runtime.resultTaken) null else snapshot
+    }
+
+    private fun finishAgentRun(snapshot: RunSnapshot, change: AgentRunRenderer.Change) {
+        agentRenderer.reset()
+        agentRunStartedHere = false
+        agentStreamingId = -1L
+        chatAdapter.clearActiveAiMessage()
+        val failure = change.failure
+        if (failure != null) {
+            // The run gave up as a whole: said on its last reply, or as a line of its own.
+            val note = getString(R.string.agent_run_failed, failure)
+            val lastReply = messages.indexOfLast { it is ChatMessage.AiMessage }
+            val lastPrompt = messages.indexOfLast { it is ChatMessage.UserMessage }
+            val reply = messages.getOrNull(lastReply) as? ChatMessage.AiMessage
+            if (reply != null && lastReply > lastPrompt && reply.status == null) {
+                messages[lastReply] = reply.copy(status = note)
+            } else {
+                messages += ChatMessage.AiMessage(id = messageIdCounter++, text = "", status = note)
+            }
+        }
+        chatAdapter.submitList(messages.toList()) { if (autoFollowStreaming) scrollToBottom() }
+        persistCurrentConversation()
+        AgentRuntimeProvider.peek()?.markResultTaken(snapshot)
+        // Plain chat continues from the stored conversation, which now holds the agent's turns.
+        if (::engine.isInitialized) {
+            val turns = ConversationStore.toHistoryTurns(messages)
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    if (engine.isReady) engine.adoptServerHistory(turns)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not bring the chat context in line after the agent run", e)
+                }
+            }
+        }
+        updateUIForModelType()
+        syncBackgroundRunService()
+        if (!isLoadingConversation && !isBusy()) enableInput(true)
+    }
+
+    // ---- The assistant's bubble ----------------------------------------------
+    // The bubble runs the agent on a thread of its own through AgentChatHost.
+    // It hands a run to this screen whenever the screen shows that thread.
+
+    /** A run on the assistant's thread while its bubble is up: the bubble's own service keeps it alive. */
+    private fun isAssistantRun(): Boolean {
+        if (!AssistantBubbleService.isRunning) return false
+        val host = AgentRuntimeProvider.peekHost() ?: return false
+        val snapshot = AgentRuntimeProvider.peek()?.snapshot?.value ?: return false
+        return snapshot.sessionId == host.thread() && !snapshot.finished
+    }
+
+    /**
+     * The chat screen is in front on the assistant's thread from now on: the
+     * bubble's host leaves runs there to this screen, which draws and saves
+     * them as it does for any conversation.
+     */
+    private fun syncAssistantScreen() {
+        val host = AgentRuntimeProvider.peekHost() ?: return
+        if (isActivityStarted && !isFinishing && !isDestroyed && currentConversationId == host.thread()) {
+            host.showScreen(host.thread(), assistantScreen)
+        } else {
+            host.hideScreen(assistantScreen)
+        }
+    }
+
+    /**
+     * Catches up with the assistant's thread, which may have moved on while
+     * this screen was away: it is reopened when it is the one on show, and the
+     * model's conversation is replayed when the assistant's last run left it
+     * holding another.
+     */
+    private fun syncAssistantThread() {
+        val host = AgentRuntimeProvider.peekHost() ?: return
+        val revision = host.revision
+        if (assistantRevision < 0) {
+            assistantRevision = revision
+        } else if (revision != assistantRevision) {
+            assistantRevision = revision
+            if (currentConversationId == host.thread()) {
+                openConversation(host.thread(), restoreContext = false)
+                return
+            }
+            refreshConversationList()
+        }
+        if (host.takeContextMoved() && currentConversationId != null &&
+            AgentRuntimeProvider.peek()?.snapshot?.value?.sessionId != currentConversationId
+        ) {
+            pendingRestore = true
+        }
+    }
+
+    /**
+     * What the bubble asked for while no screen was there to act on it: its
+     * thread on show, and text to send there. The request comes from inside
+     * the process, never from the Intent, so no other app can send text.
+     *
+     * Opened for its own sake, the assistant's thread is shown when it has
+     * something to show. Before a word was said in it there is nothing to
+     * show, and the conversation on screen stays: not a run in it is stopped
+     * for the sake of an empty thread.
+     */
+    private fun takeAssistantRequest() {
+        val request = AgentRuntimeProvider.takeAssistantRequest() ?: return
+        if (isFinishing || isDestroyed) return
+        val host = AgentRuntimeProvider.peekHost() ?: return
+        request.text?.let { pendingAssistantSend = it }
+        val thread = host.thread()
+        // Text is sent once the thread is on screen, by the opening below.
+        if (request.text != null) {
+            openConversation(thread, restoreContext = true)
+            return
+        }
+        if (currentConversationId == thread) return
+        val appCtx = applicationContext
+        lifecycleScope.launch {
+            val said = withContext(ConversationStore.ioDispatcher) { ConversationStore.findMeta(appCtx, thread) != null }
+            if (said && !isFinishing && !isDestroyed && currentConversationId != thread) openConversation(thread, restoreContext = true)
+        }
+    }
+
+    /**
+     * What an online turn of plain chat is sent: the chat's system prompt without the image tool
+     * (an online model has none to call), the earlier turns, and the text being answered.
+     */
+    private fun onlineRequest(userText: String): LocalServerChatClient.ChatCompletionRequest {
+        val ctx = applicationContext
+        val history = ConversationStore.toHistoryTurns(messages)
+        // The turn being answered is the last user turn in the list; it is asked here, once.
+        val earlier = if (history.lastOrNull()?.role == "user") history.dropLast(1) else history
+        val chat = buildList {
+            add(
+                LocalServerChatClient.ChatMessage.System(
+                    SystemPrompts.chatSystemMessage(
+                        language = LocaleManager.currentLanguage(ctx),
+                        toolEnabled = false,
+                        defaultWidth = LlamaEngine.getImageGenWidth(ctx),
+                        defaultHeight = LlamaEngine.getImageGenHeight(ctx),
+                        defaultSteps = LlamaEngine.getImageGenSteps(ctx),
+                        defaultCfg = LlamaEngine.getImageGenCfg(ctx),
+                    ),
+                ),
+            )
+            for (turn in earlier) {
+                add(if (turn.role == "user") LocalServerChatClient.ChatMessage.User(turn.text) else LocalServerChatClient.ChatMessage.Assistant(turn.text))
+            }
+            add(LocalServerChatClient.ChatMessage.User(userText))
+        }
+        return LocalServerChatClient.ChatCompletionRequest(model = "", messages = chat)
+    }
+
     private fun sendPrompt(
         userMsg: String,
         userMessageAlreadyAdded: Boolean = false,
@@ -3795,6 +5107,9 @@ class MainActivity : AppCompatActivity() {
         persistCurrentConversation()
 
         val imageProcessingMs = if (isImagePrefilled) pendingImageProcessingMs else null
+        // A conversation switched to the online model is answered there. A turn with a picture stays on the
+        // phone: the picture was read into its context already.
+        val online = if (!isImagePrefilled && goesOnline()) OnlineTurn(AgentRuntimeProvider.online(applicationContext).source) else null
         val resetStatsForTextOnlyTurn = !isImagePrefilled
         isImagePrefilled = false
         pendingImageProcessingMs = null
@@ -3827,7 +5142,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            if (!engine.isReady || engine.state.value is LlamaState.Uninitialized) {
+            if (online == null && (!engine.isReady || engine.state.value is LlamaState.Uninitialized)) {
                 Log.w(TAG, "Aborting sendPrompt: engine is no longer ready (${engine.state.value.javaClass.simpleName})")
                 withContext(Dispatchers.Main) {
                     chatAdapter.clearActiveAiMessage()
@@ -3848,7 +5163,8 @@ class MainActivity : AppCompatActivity() {
             var streamError: Throwable? = null
             // Stream live prefill progress into the active bubble while the prompt
             // is being evaluated, without triggering full RecyclerView rebinds.
-            val prefillStatusJob = launch(Dispatchers.Main) {
+            // The phone reports how far it has read the prompt; an online model does not, so nothing is shown for it.
+            val prefillStatusJob = if (online == null) launch(Dispatchers.Main) {
                 engine.prefillProgress.collect { progress ->
                     if (firstTokenSeen.get()) return@collect
                     val label = progress?.formatLabel(
@@ -3868,17 +5184,23 @@ class MainActivity : AppCompatActivity() {
                     }
                     chatAdapter.updatePrefillStatus(aiMsgId, label)
                 }
-            }
-            engine.sendUserPrompt(promptOverride ?: userMsg)
+            } else null
+            // A conversation switched to the online model is answered there, in the text form this collector expects.
+            val answer: Flow<String> = online?.stream(onlineRequest(promptOverride ?: userMsg))
+                ?: engine.sendUserPrompt(promptOverride ?: userMsg)
+            answer
                 .onCompletion { cause ->
-                    prefillStatusJob.cancel()
+                    prefillStatusJob?.cancel()
                     if (cause != null && cause !is CancellationException) {
                         streamError = cause
                     }
                     withContext(NonCancellable) {
-                        val (prefillRate, decodeRate) = runCatching {
-                            engine.readPerformanceRates()
-                        }.getOrDefault(null to null)
+                        // An online answer has the online model's own speed, as its call was logged; one the phone stood in
+                        // for has the phone's, logged the same way.
+                        val (prefillRate, decodeRate) = when {
+                            online == null -> runCatching { engine.readPerformanceRates() }.getOrDefault(null to null)
+                            else -> null to AgentRuntimeProvider.online(applicationContext).calls.latest.value?.tokensPerSecond
+                        }
                         val visionEncodingMs = if (imageProcessingMs != null) {
                             runCatching { engine.readVisionEncodingMs() }.getOrNull()
                         } else null
@@ -3890,7 +5212,7 @@ class MainActivity : AppCompatActivity() {
                             decodeTokensPerSecond = decodeRate,
                             totalMs = totalMs
                         ) else null
-                        val truncationInfo = if (cause == null) {
+                        val truncationInfo = if (cause == null && online == null) {
                             try {
                                 engine.lastGenerationTruncationInfo()
                             } catch (e: CancellationException) {
@@ -3945,7 +5267,9 @@ class MainActivity : AppCompatActivity() {
                                     text = ImageTool.strip(fullResponse.toString()),
                                     isGenerating = false,
                                     metrics = metrics,
-                                    status = finalStatus
+                                    // A reply that came from somewhere else says so: which model, and when the phone stood in.
+                                    status = finalStatus ?: online?.takeIf { it.fellBack }?.let { getString(R.string.online_fell_back) },
+                                    model = online?.model,
                                 )
                                 chatAdapter.setGeneratingDone(aiMsgId)
                                 chatAdapter.clearActiveAiMessage()
@@ -3978,6 +5302,10 @@ class MainActivity : AppCompatActivity() {
                                 TruncationReason.NONE -> Unit
                             }
                         }
+                        // The phone's own copy of the conversation follows an online turn, so the next one on the phone knows it.
+                        if (online != null && engine.isReady) {
+                            runCatching { engine.adoptServerHistory(ConversationStore.toHistoryTurns(messages)) }
+                        }
                         persistCurrentConversation()
                         withContext(Dispatchers.Main) { refreshConversationList() }
                     }
@@ -3991,7 +5319,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 .collect { token ->
                     if (firstTokenSeen.compareAndSet(false, true)) {
-                        prefillStatusJob.cancel()
+                        prefillStatusJob?.cancel()
                     }
                     fullResponse.append(token)
                     // The raw stream may already contain a tool call: keep the
@@ -4082,6 +5410,7 @@ class MainActivity : AppCompatActivity() {
                 withContext(NonCancellable + Dispatchers.Main) {
                     if (generationJob === selfJob) {
                         generationJob = null
+                        syncBackgroundRunService()
                         if (!isBusy() && !isLoadingConversation) {
                             enableInput(true)
                         } else {
@@ -4131,6 +5460,7 @@ class MainActivity : AppCompatActivity() {
         val returningFromInternal = navigatingInternalActivity
         navigatingInternalActivity = false
         isActivityResumed = true
+        drainScreenCommands()
         if (returningFromInternal) {
             isTopResumed = true
         }
@@ -4159,6 +5489,8 @@ class MainActivity : AppCompatActivity() {
             imageStackCoordinator.releaseImageEngine()
         }
         refreshImageModeUi()
+        // A key may have been saved or removed under Settings while this was in the background.
+        refreshOnlineChip()
         // The generate_image toggle changes the system prompt, which is only
         // read when a model is loaded: drop the resident model so the next
         // request picks the new prompt up.
@@ -4333,14 +5665,52 @@ class MainActivity : AppCompatActivity() {
         updateDmaPaceMode(resumed = isActivityResumed, multiWindow = isInMultiWindowMode)
     }
 
+    override fun onStart() {
+        isActivityStarted = true
+        super.onStart()
+        // The user is back in front of the chat: the stream is on screen again
+        // and the keep-alive notification has nothing left to do.
+        syncBackgroundRunService()
+        // The assistant's thread may have moved on while this screen was away.
+        syncAssistantThread()
+        syncAssistantScreen()
+        // From now on the agent asks for a capability on this screen, in front of the bubble.
+        startedInstances++
+        AgentRuntimeProvider.peek()?.let { AgentRuntimeProvider.guard(this).attach(this, agentAccess) }
+        // From now on the control endpoint can read this screen and hand it what it queued.
+        ScreenBridge.attach(controlScreen, this)
+    }
+
     override fun onStop() {
-        // The chat stream is tied to this screen: leaving it stops the answer.
-        generationJob?.cancel()
+        isActivityStarted = false
+        ScreenBridge.detach(controlScreen)
+        // Nothing can be asked while the screen is away; a question in flight
+        // ends unanswered here and goes back to the bubble.
+        startedInstances--
+        AgentRuntimeProvider.peek()?.let { AgentRuntimeProvider.guard(this).detach(this) }
+        AgentRuntimeProvider.peekHost()?.hideScreen(assistantScreen)
+        // With the screen gone, the assistant's bubble asks, while it is up.
+        if (AssistantBubbleService.isRunning) AssistantBubbleService.screenGone()
+        agentPermissionReply?.invoke(null)
+        agentPermissionReply = null
+        // The chat stream is tied to this screen: leaving it stops the answer,
+        // unless the user asked for runs to continue in the background.
+        val keepAlive = BackgroundRunPolicy.shouldKeepRunAlive(
+            backgroundRunEnabled = LlamaEngine.isBackgroundRunEnabled(applicationContext),
+            workActive = hasActiveRunWork(),
+            assistantRun = isAssistantRun(),
+        )
+        if (!keepAlive) {
+            generationJob?.cancel()
+            AgentRuntimeProvider.peek()?.abort()
+        }
         // An image draw is not. It runs for a minute on the native thread and
         // cannot be interrupted; cancelling the job here would report a
         // failure while the GPU is still working. It keeps running and the
         // result is written to the history even if we never come back.
         persistCurrentConversation()
+        // Up if a run is outliving this screen, down if the last one just ended.
+        syncBackgroundRunService()
         super.onStop()
     }
 
@@ -4378,8 +5748,13 @@ class MainActivity : AppCompatActivity() {
                 isFinishing = isFinishing,
                 isChangingConfigurations = isChangingConfigurations,
                 isLocaleRestart = localeSync.isLocaleRestart,
+                // The assistant's bubble holds the process and the model until it is switched off.
+                keptByAssistant = AssistantBubbleService.isRunning,
             ) && ::engine.isInitialized
         ) {
+            // The engine is going away, so no run can outlive this Activity.
+            BackgroundRunService.stop(this)
+            AgentRuntimeProvider.peek()?.abort()
             engine.destroy()
         }
         super.onDestroy()
@@ -4388,7 +5763,34 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private val TAG = MainActivity::class.java.simpleName
         private var activeInstanceCount = 0
+        private var startedInstances = 0
+
+        /** How often the toolbar's pill is refreshed while a call is in flight, and while none is. */
+        private const val ENGINE_PILL_MS = 500L
+        private const val ENGINE_PILL_REST_MS = 1_000L
+
+        /** The model menu's most width on a wide screen. */
+        private const val MODEL_MENU_MOST_DP = 420
+
+        /** The share of its row the pill keeps, and the most it ever takes: room on the cover screen for two figures, more when unfolded. */
+        private const val ENGINE_PILL_SHARE = 0.45f
+        private const val ENGINE_PILL_MOST_DP = 260
+
+        /** The pill's most width on a screen wide enough for the stage beside the chat. */
+        private const val ENGINE_PILL_WIDE_MOST_DP = 420
+
+        /** The share of the pill's width its text may fill. */
+        private const val ENGINE_PILL_SLACK = 0.92f
+
+        /** Whether any instance of this screen is alive, for what outlives it to know. */
+        internal fun hasLiveInstance(): Boolean = activeInstanceCount > 0
+
+        /** Whether this screen is in front right now, and so the better place than the bubble to ask the user. */
+        internal fun hasStartedInstance(): Boolean = startedInstances > 0
         private const val STREAM_PERSIST_INTERVAL_MS = 1000L
+
+        /** How soon the screen looks again for a command that had to wait for it. */
+        private const val SCREEN_COMMAND_POLL_MS = 250L
         private const val STATE_CURRENT_CONVERSATION = "state_current_conversation"
         // Process-local handoff for trusted locale restarts (never read from external Intents).
         private val pendingLocaleRestoreConversationId =

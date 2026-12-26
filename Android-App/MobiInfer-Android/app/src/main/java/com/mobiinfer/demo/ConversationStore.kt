@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import com.mobiinfer.demo.agent.ToolCallText
+import com.mobiinfer.demo.agent.ui.UiPanel
 import com.mobiinfer.demo.imagegen.ImagePromptMarker
 import com.mobiinfer.demo.imagegen.ImageTool
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +73,7 @@ object ConversationStore {
     private const val DIR = "conversations"
     private const val INDEX_FILE = "index.json"
     private const val MESSAGES_FILE = "messages.json"
+    private const val AGENT_TRANSCRIPT_FILE = "agent.jsonl"
     // Language-neutral sentinel stored on disk for untitled conversations;
     // resolved to localized `R.string.default_conversation_title` at display time.
     private const val UNTITLED_SENTINEL = ""
@@ -120,18 +123,15 @@ object ConversationStore {
         existing: ConversationMeta?,
         messages: List<ChatMessage>,
     ): Pair<String, ConversationTitleSource> {
-        if (existing != null &&
-            existing.titleSource != ConversationTitleSource.UNTITLED &&
-            existing.title.isNotBlank()
-        ) {
-            return existing.title to existing.titleSource
+        val kept = existing?.takeIf { it.titleSource != ConversationTitleSource.UNTITLED && it.title.isNotBlank() }
+        // A title that was only a greeting gives way once the chat has a subject of its own.
+        if (kept != null && !(kept.titleSource == ConversationTitleSource.AUTO && ChatTitles.saysNothing(kept.title))) {
+            return kept.title to kept.titleSource
         }
         val auto = autoTitle(messages)
-        return if (auto != null) {
-            auto to ConversationTitleSource.AUTO
-        } else {
-            UNTITLED_SENTINEL to ConversationTitleSource.UNTITLED
-        }
+        if (auto != null) return auto to ConversationTitleSource.AUTO
+        // Still only a greeting: it stays until something is said that says more.
+        return kept?.let { it.title to it.titleSource } ?: (UNTITLED_SENTINEL to ConversationTitleSource.UNTITLED)
     }
 
     internal fun parseStoredTitleSource(
@@ -186,6 +186,19 @@ object ConversationStore {
     internal fun storedMessages(base: File, id: String): File? =
         conversationDirectory(base, id)?.let { regularFile(it, MESSAGES_FILE) }
 
+    /**
+     * The agent's own record of a conversation, kept beside its messages in
+     * Pi's session format. Created on first use; like the other files here it
+     * must not be an alias of something else.
+     */
+    fun agentTranscriptFile(context: Context, id: String?): File? {
+        if (id == null || !isValidConversationId(id)) return null
+        val base = root(context) ?: return null
+        val dir = conversationDirectory(base, id, create = true) ?: return null
+        val file = File(dir, AGENT_TRANSCRIPT_FILE)
+        return file.takeIf { !it.exists() || it.canonicalFile == it }
+    }
+
     internal fun unindexedMessages(base: File, known: Set<String>): List<File> =
         runCatching { base.list() }.getOrNull().orEmpty().mapNotNull { id ->
             if (id in known) null else storedMessages(base, id)
@@ -207,13 +220,16 @@ object ConversationStore {
     internal fun deleteDirectory(base: File, id: String): Boolean {
         if (!isValidConversationId(id)) return false
         val dir = conversationDirectory(base, id) ?: return false
-        // Only messages.json belongs to this store. Never traverse nested
-        // directories or remove unrelated files when storage is damaged.
+        // Only the files this store writes belong to it: messages.json and the
+        // agent's record. Never traverse nested directories or remove unrelated
+        // files when storage is damaged.
         val names = dir.list() ?: return false
-        if (names.isNotEmpty()) {
-            if (names.singleOrNull() != MESSAGES_FILE) return false
-            val messages = regularFile(dir, MESSAGES_FILE) ?: return false
-            if (!messages.delete()) return false
+        if (!names.all { it == MESSAGES_FILE || it == AGENT_TRANSCRIPT_FILE }) return false
+        // messages.json goes first: left behind alone, the record makes a
+        // directory that nothing lists or adopts.
+        val files = listOfNotNull(MESSAGES_FILE, AGENT_TRANSCRIPT_FILE).mapNotNull { regularFile(dir, it) }
+        for (file in files) {
+            if (!file.delete()) return false
         }
         return dir.delete()
     }
@@ -552,7 +568,8 @@ object ConversationStore {
                                 id = o.getLong("id"),
                                 text = o.optString("text", ""),
                                 metrics = metrics,
-                                status = o.optString("status", "").takeIf { it.isNotBlank() }
+                                status = o.optString("status", "").takeIf { it.isNotBlank() },
+                                model = o.optString("model", "").takeIf { it.isNotBlank() }
                             )
                         )
                     }
@@ -572,6 +589,20 @@ object ConversationStore {
                             )
                         }
                     }
+                    "tool" -> out.add(
+                        ChatMessage.ToolCall(
+                            id = o.getLong("id"),
+                            callId = o.optString("callId", ""),
+                            name = o.optString("name", ""),
+                            arguments = o.optString("args", "{}"),
+                            isError = o.optBoolean("error", false),
+                            // Absent for a call that never finished; the card then says so.
+                            result = o.optString("result", null),
+                            ui = o.optJSONObject("ui")?.let { shown ->
+                                UiPanel.restore(shown.optString("title", ""), shown.optString("html", ""), shown.optString("replaces", null))
+                            }
+                        )
+                    )
                     else -> throw IOException("Unknown conversation item type")
                 }
             }
@@ -581,6 +612,10 @@ object ConversationStore {
         }
         return out
     }
+
+    /** True when nothing was ever saved of the conversation: it has no messages file at all. */
+    @Synchronized
+    fun isUnwritten(context: Context, id: String): Boolean = root(context)?.let { storedMessages(it, id) } == null
 
     internal fun hasPersistableContent(messages: List<ChatMessage>): Boolean {
         // A brand-new conversation is a transient draft until it actually has
@@ -628,6 +663,7 @@ object ConversationStore {
                                 if (!m.isGenerating && !m.status.isNullOrBlank()) {
                                     put("status", m.status)
                                 }
+                                m.model?.let { put("model", it) }
                                 m.metrics?.let { mt ->
                                     put("metrics", JSONObject().apply {
                                         mt.imageProcessingMs?.let { put("imgMs", it) }
@@ -656,6 +692,27 @@ object ConversationStore {
                         )
                     }
                 }
+                is ChatMessage.ToolCall -> arr.put(
+                    JSONObject().apply {
+                        put("type", "tool")
+                        put("id", m.id)
+                        put("callId", m.callId)
+                        put("name", m.name)
+                        put("args", m.arguments)
+                        if (m.isError) put("error", true)
+                        // A call still running when the app went away is saved as it
+                        // stood, without a result; it comes back as interrupted.
+                        if (!m.isRunning) m.result?.let { put("result", it) }
+                        // A panel the call showed is saved whole, so the conversation shows it again.
+                        m.ui?.let {
+                            put("ui", JSONObject().apply {
+                                put("title", it.title)
+                                put("html", it.html)
+                                it.replaces?.let { put("replaces", it) }
+                            })
+                        }
+                    }
+                )
                 else -> Unit
             }
         }
@@ -698,13 +755,16 @@ object ConversationStore {
         saveIndex(context, index)
     }
 
-    /** First user line, trimmed - used as the drawer label. Null if none yet. */
+    /**
+     * What the user first said that tells what the chat is about, trimmed:
+     * a greeting alone is passed over. Null if nothing was said yet.
+     */
     fun autoTitle(messages: List<ChatMessage>): String? {
-        val first = messages.firstOrNull {
-            it is ChatMessage.UserMessage && (it.text.isNotBlank() || !it.documentName.isNullOrBlank())
-        } as? ChatMessage.UserMessage ?: return null
-        val raw = first.text.ifBlank { first.documentName.orEmpty() }
-        val clean = raw.replace('\n', ' ').trim()
+        val said = messages.asSequence()
+            .filterIsInstance<ChatMessage.UserMessage>()
+            .map { it.text.ifBlank { it.documentName.orEmpty() } }
+            .toList()
+        val clean = ChatTitles.pick(said) ?: return null
         return if (clean.length <= TITLE_MAX) clean else truncateSurrogateSafe(clean, TITLE_MAX) + "…"
     }
 
@@ -741,14 +801,23 @@ object ConversationStore {
         // so its immediately following partial AiMessage is also skipped instead of
         // creating consecutive assistant turns.
         var skipFollowingAi = false
+        // The same for the cards of a run that followed an excluded prompt:
+        // attached to the turn above, they would tell of work never replayed.
+        var skipToolCards = false
+        // Set right after a tool-call card: the agent's next sentence belongs to the
+        // same assistant turn as the tool line above it.
+        var afterToolCall = false
         for (m in messages) {
             when (m) {
                 is ChatMessage.UserMessage -> {
                     if (m.excludeFromHistory) {
                         skipFollowingAi = true
+                        skipToolCards = true
                         continue
                     }
                     skipFollowingAi = false
+                    skipToolCards = false
+                    afterToolCall = false
                     // A user bubble may be a pure image turn (empty text); the
                     // model still needs a non-empty content string there.
                     // Document turns keep their compact question in `text` and
@@ -805,10 +874,28 @@ object ConversationStore {
                                 turns.add(ChatHistoryTurn(role = "assistant", text = m.text))
                             }
                             pendingDrawnPrompt = null
+                        } else if (afterToolCall && turns.lastOrNull()?.role == "assistant") {
+                            // The agent's answer after the tool line(s) just added:
+                            // the same turn, so it is not replayed as a reply
+                            // with nothing to reply to.
+                            turns[turns.size - 1] = turns.last().copy(text = turns.last().text + "\n\n" + m.text)
                         } else {
                             turns.add(ChatHistoryTurn(role = "assistant", text = m.text))
                         }
                         previousImagePrompt = null
+                    }
+                    afterToolCall = false
+                }
+                // A tool call is not replayed into plain chat: it has no tool to
+                // run there. One line in the assistant turn above it keeps the
+                // memory that it happened, without its whole result.
+                is ChatMessage.ToolCall -> {
+                    if (skipToolCards) continue
+                    if (turns.lastOrNull()?.role == "assistant") {
+                        turns[turns.size - 1] = turns.last().copy(
+                            text = turns.last().text + "\n\n" + ToolCallText.trace(m.name, m.arguments, m.result, m.isError)
+                        )
+                        afterToolCall = true
                     }
                 }
                 // Image results never enter the LLM context: they belong to the

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -17,7 +18,9 @@ import android.text.style.ForegroundColorSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -28,6 +31,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.mobiinfer.demo.agent.ToolCallText
+import com.mobiinfer.demo.agent.ui.UiPanels
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.tables.TablePlugin
 import java.util.concurrent.Executors
@@ -39,6 +44,31 @@ class ChatAdapter(
 
     private val tablePlugin: TablePlugin? = markwon.getPlugin(TablePlugin::class.java)
     private val emptySpanned: Spanned = SpannableString("")
+
+    /** Shows the panels the agent designs inside tool cards; null when none can be shown. */
+    var uiPanels: UiPanels? = null
+
+    /** The call whose panel is shown in the stage beside the chat, while the stage is there; its card says so instead of showing it. */
+    var stageCallId: String? = null
+
+    /** Asks for a card's panel to be shown in the stage; set only while the stage is beside the chat. */
+    var onOpenInStage: ((ChatMessage.ToolCall) -> Unit)? = null
+
+    /** A panel that took the place of one shown in the stage goes there in its turn. */
+    var onStagePanelReplaced: ((ChatMessage.ToolCall) -> Unit)? = null
+
+    /** Asks for the card holding [container] to be drawn again, as after its panel was let go for a newer one. */
+    fun showPanelAgain(container: ViewGroup) {
+        val id = container.tag as? Long ?: return
+        val position = indexOf(id)
+        if (position >= 0) notifyItemChanged(position)
+    }
+
+    /** Asks for the card of the tool call [callId] to be drawn again, as after its panel moved to or from the stage. */
+    fun showToolCall(callId: String) {
+        val position = currentList.indexOfFirst { it is ChatMessage.ToolCall && it.callId == callId }
+        if (position >= 0) notifyItemChanged(position)
+    }
 
     private fun unscheduleTableRows(tv: TextView) {
         // TableRowsScheduler is package-private; TablePlugin.beforeSetText() is
@@ -52,6 +82,11 @@ class ChatAdapter(
         private const val TYPE_AI = 2
         private const val TYPE_DOWNLOAD = 3
         private const val TYPE_IMAGE_RESULT = 4
+        private const val TYPE_TOOL_CALL = 5
+        private const val COLLAPSED_ARGUMENT_LINES = 2
+        private const val COLLAPSED_RESULT_LINES = 4
+        // A collapsed card never lays out more than this; a page can be 20,000 characters.
+        private const val COLLAPSED_RESULT_CHARS = 600
         // Minimum gap between forced rebinds of an unbound image row. Matches
         // the Activity's preview throttle: frames do not arrive faster anyway.
         private const val REBIND_INTERVAL_MS = 500L
@@ -131,6 +166,8 @@ class ChatAdapter(
     // Without this the "row not bound yet" fallback would submit a new list on
     // every preview frame and reintroduce the flicker it exists to avoid.
     private val lastRebindAt = HashMap<Long, Long>()
+    // Tool-call cards the user opened; the rest show a few lines only.
+    private val expandedToolCalls = HashSet<Long>()
 
     fun setOnSuggestionClick(listener: (String) -> Unit) {
         onSuggestionClick = listener
@@ -388,6 +425,7 @@ class ChatAdapter(
             is ChatMessage.AiMessage -> TYPE_AI
             is ChatMessage.ModelDownloadPrompt -> TYPE_DOWNLOAD
             is ChatMessage.ImageResult -> TYPE_IMAGE_RESULT
+            is ChatMessage.ToolCall -> TYPE_TOOL_CALL
         }
     }
 
@@ -417,6 +455,11 @@ class ChatAdapter(
                 val view = LayoutInflater.from(parent.context)
                     .inflate(R.layout.item_image_result, parent, false)
                 ImageResultViewHolder(view)
+            }
+            TYPE_TOOL_CALL -> {
+                val view = LayoutInflater.from(parent.context)
+                    .inflate(R.layout.item_tool_call, parent, false)
+                ToolCallViewHolder(view)
             }
             else -> throw IllegalArgumentException("Unknown view type: $viewType")
         }
@@ -469,10 +512,12 @@ class ChatAdapter(
                     lastRebindAt.remove(item.id)
                 }
             }
+            is ChatMessage.ToolCall -> (holder as ToolCallViewHolder).bind(item)
         }
     }
 
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is ToolCallViewHolder) holder.releasePanel()
         if (holder is AiMessageViewHolder) {
             holder.onRecycled()
             if (holder == activeAiHolder) {
@@ -498,6 +543,96 @@ class ChatAdapter(
         activeDownloadHolder = null
         activeImageHolder = null
         activeImageId = -1L
+        expandedToolCalls.clear()
+    }
+
+    /** A tool call the agent made: its name, what it was asked, and how it went. Tap to read all of it. */
+    inner class ToolCallViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val progress: ProgressBar = itemView.findViewById(R.id.progress_tool)
+        private val stateIcon: ImageView = itemView.findViewById(R.id.iv_tool_state)
+        private val tvName: TextView = itemView.findViewById(R.id.tv_tool_name)
+        private val tvArguments: TextView = itemView.findViewById(R.id.tv_tool_arguments)
+        private val tvResult: TextView = itemView.findViewById(R.id.tv_tool_result)
+        private val panel: FrameLayout = itemView.findViewById(R.id.panel_tool)
+        private val stageRow: View = itemView.findViewById(R.id.layout_tool_stage)
+        private val stageNote: TextView = itemView.findViewById(R.id.tv_tool_in_stage)
+        private val stageButton: View = itemView.findViewById(R.id.btn_tool_stage)
+        private var boundId: Long = -1L
+
+        fun bind(item: ChatMessage.ToolCall) {
+            val context = itemView.context
+            val expanded = item.id in expandedToolCalls
+            boundId = item.id
+            tvName.text = item.name
+            tvArguments.text = ToolCallText.arguments(item.arguments)
+            tvArguments.maxLines = if (expanded) Int.MAX_VALUE else COLLAPSED_ARGUMENT_LINES
+            itemView.setOnClickListener { toggleExpanded(item.id) }
+            // A panel is shown whole in the card, and comes back on a tap when it was let go for another.
+            // While the stage is beside the chat it can stand there instead: the card then says where it is.
+            // One that a later render_ui took the place of is shown no more: the chat keeps one panel on a line, the newest.
+            val taken = item.ui != null && currentList.any { it is ChatMessage.ToolCall && it.ui?.replaces == item.callId }
+            val shown = item.ui?.takeUnless { taken }
+            val inStage = shown != null && item.callId == stageCallId
+            // Posted: moving it changes other cards, which cannot be done while this one is being drawn.
+            if (shown?.replaces != null && shown.replaces == stageCallId) itemView.post { onStagePanelReplaced?.invoke(item) }
+            val offered = shown != null && !item.isRunning && onOpenInStage != null
+            when {
+                shown == null || item.isRunning -> {
+                    uiPanels?.release(panel)
+                    panel.visibility = View.GONE
+                }
+
+                inStage -> {
+                    uiPanels?.release(panel)
+                    panel.visibility = View.GONE
+                }
+
+                else -> {
+                    panel.visibility = View.VISIBLE
+                    panel.tag = item.id
+                    uiPanels?.show(panel, shown, item.callId)
+                }
+            }
+            stageRow.visibility = if (offered) View.VISIBLE else View.GONE
+            stageNote.visibility = if (inStage) View.VISIBLE else View.GONE
+            stageButton.visibility = if (offered && !inStage) View.VISIBLE else View.GONE
+            stageButton.setOnClickListener { onOpenInStage?.invoke(item) }
+            if (item.isRunning) {
+                progress.visibility = View.VISIBLE
+                stateIcon.visibility = View.GONE
+                tvResult.visibility = View.GONE
+                itemView.contentDescription = context.getString(R.string.tool_call_running, item.name)
+                return
+            }
+            progress.visibility = View.GONE
+            stateIcon.visibility = View.VISIBLE
+            val failed = item.isError
+            stateIcon.setImageResource(if (failed) R.drawable.ic_close else R.drawable.ic_check)
+            val colorAttribute = if (failed) com.google.android.material.R.attr.colorError else com.google.android.material.R.attr.colorPrimary
+            stateIcon.imageTintList = ColorStateList.valueOf(MaterialColors.getColor(stateIcon, colorAttribute))
+            tvResult.visibility = View.VISIBLE
+            tvResult.maxLines = if (expanded) Int.MAX_VALUE else COLLAPSED_RESULT_LINES
+            val result = item.result
+            tvResult.text = when {
+                // A run that was cut short (process killed, engine lost) leaves the call unfinished.
+                result == null -> context.getString(R.string.tool_call_interrupted)
+                taken -> context.getString(R.string.tool_panel_replaced)
+                expanded -> result
+                else -> result.take(COLLAPSED_RESULT_CHARS)
+            }
+            itemView.contentDescription = tvName.text
+        }
+
+        /** The card is leaving: its panel's WebView goes with it. */
+        fun releasePanel() {
+            uiPanels?.release(panel)
+        }
+
+        private fun toggleExpanded(id: Long) {
+            if (!expandedToolCalls.remove(id)) expandedToolCalls += id
+            val position = indexOf(id)
+            if (position >= 0) notifyItemChanged(position)
+        }
     }
 
     inner class WelcomeViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -922,7 +1057,9 @@ class ChatAdapter(
                 clearCopyActions()
                 return
             }
-            tvAiModel.text = modelNameOrNull(itemView).orEmpty()
+            // A reply from the online model is headed by its name, so it is never taken for the phone's own.
+            tvAiModel.text = item.model?.let { itemView.context.getString(R.string.online_reply_label, it) }
+                ?: modelNameOrNull(itemView).orEmpty()
             val showStatusInPrefillSpinner = item.isGenerating &&
                 item.text.isEmpty() &&
                 !item.isLoadingPlaceholder &&
@@ -1299,6 +1436,7 @@ class ChatAdapter(
                     oldItem.isGenerating == newItem.isGenerating &&
                             oldItem.waitingForImage == newItem.waitingForImage &&
                             oldItem.status == newItem.status &&
+                            oldItem.model == newItem.model &&
                             (oldItem.isGenerating || (oldItem.text == newItem.text && oldItem.metrics == newItem.metrics))
                 oldItem is ChatMessage.WelcomeCard && newItem is ChatMessage.WelcomeCard ->
                     oldItem.isTextOnly == newItem.isTextOnly &&
@@ -1324,6 +1462,12 @@ class ChatAdapter(
                             oldItem.paused == newItem.paused &&
                             oldItem.fraction == newItem.fraction &&
                             oldItem.status == newItem.status
+                oldItem is ChatMessage.ToolCall && newItem is ChatMessage.ToolCall ->
+                    oldItem.name == newItem.name &&
+                            oldItem.arguments == newItem.arguments &&
+                            oldItem.isRunning == newItem.isRunning &&
+                            oldItem.isError == newItem.isError &&
+                            oldItem.result == newItem.result
                 else -> false
             }
         }

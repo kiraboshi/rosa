@@ -1,5 +1,7 @@
 package com.mobiinfer.demo
 
+import com.mobiinfer.demo.agent.ToolCallText
+
 /**
  * Pure-Kotlin Markdown exporter for active chat conversations.
  *
@@ -100,6 +102,14 @@ object ConversationMarkdownExporter {
                 }
                 is ChatMessage.WelcomeCard,
                 is ChatMessage.ModelDownloadPrompt -> Unit
+                is ChatMessage.ToolCall -> {
+                    if (msg.isRunning) continue
+                    // A step of the agent, as one line under the assistant's name.
+                    turns += ExportTurn(
+                        role = Role.ASSISTANT,
+                        text = ToolCallText.trace(msg.name, msg.arguments, msg.result, msg.isError)
+                    )
+                }
             }
         }
         return turns

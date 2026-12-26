@@ -61,6 +61,30 @@ class MainActivityLifecycleGuardTest {
     }
 
     @Test
+    fun theEngineIsLeftToTheAssistantWhileItsBubbleIsUp() {
+        // The bubble holds the process and the model, and frees them itself.
+        assertFalse(
+            MainActivityLifecycleGuard.shouldDestroySharedEngineOnMainDestroy(
+                activeInstancesAfterDecrement = 0,
+                isFinishing = true,
+                isChangingConfigurations = false,
+                isLocaleRestart = false,
+                keptByAssistant = true,
+            )
+        )
+        // With the bubble off as well, the last screen to finish still frees the model.
+        assertTrue(
+            MainActivityLifecycleGuard.shouldDestroySharedEngineOnMainDestroy(
+                activeInstancesAfterDecrement = 0,
+                isFinishing = true,
+                isChangingConfigurations = false,
+                isLocaleRestart = false,
+                keptByAssistant = false,
+            )
+        )
+    }
+
+    @Test
     fun isLiveEngineReadyForSendRejectsStaleActivityFlagWhenEngineDestroyedOrNotReady() {
         assertTrue(
             MainActivityLifecycleGuard.isLiveEngineReadyForSend(

@@ -5,6 +5,7 @@ import com.mobiinfer.demo.imagegen.SystemPrompts
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -171,6 +172,35 @@ class TextIsolationAndHintsTest {
             assertTrue(outside.isFile)
         } finally {
             for (path in links) Files.deleteIfExists(path)
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun conversationDeletionTakesTheAgentsRecordAlongButNoOtherFile() {
+        val tmp = Files.createTempDirectory("conversation-store-record").toFile().canonicalFile
+        try {
+            val base = tmp.resolve("conversations").apply { mkdir() }
+            fun conversation(name: String, vararg files: String): java.io.File =
+                base.resolve(name).apply { mkdir() }.also { dir -> files.forEach { dir.resolve(it).writeText("{}") } }
+
+            val recorded = conversation("recorded", "messages.json", "agent.jsonl")
+            assertNotNull(ConversationStore.storedMessages(base, "recorded"))
+            assertTrue(ConversationStore.deleteDirectory(base, "recorded"))
+            assertFalse(recorded.exists())
+
+            // A run that started before anything was saved leaves the record alone.
+            val recordOnly = conversation("record-only", "agent.jsonl")
+            assertNull(ConversationStore.storedMessages(base, "record-only"))
+            assertTrue(ConversationStore.deleteDirectory(base, "record-only"))
+            assertFalse(recordOnly.exists())
+
+            val stray = conversation("stray", "messages.json", "agent.jsonl", "notes.txt")
+            assertFalse(ConversationStore.deleteDirectory(base, "stray"))
+            assertTrue(stray.resolve("messages.json").isFile)
+            assertTrue(stray.resolve("agent.jsonl").isFile)
+            assertTrue(stray.resolve("notes.txt").isFile)
+        } finally {
             tmp.deleteRecursively()
         }
     }
