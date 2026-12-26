@@ -361,4 +361,3 @@ bool                              llama_lab_run_logit_lens(
         const float *                         final_logits,
         int32_t                               top_k,
         std::vector<llama_logit_lens_layer> & out_layers);
-

@@ -8,6 +8,7 @@
 #include "llama-adapter.h"
 #include "llama-impl.h"
 #include "llama-moe-step.h"
+#include "llama-neuron-lab.h"
 #include "llama-qwen4-kv-streamer.h"
 
 #include "ggml-cpp.h"
