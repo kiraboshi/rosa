@@ -100,19 +100,18 @@
     <string name="app_name">Rosa</string>
     <string name="app_name_fork">Rosa Agent</string>
     <string name="app_title">Rosa</string>
-    <string name="app_title_text">Rosa</string>
-    <string name="welcome_title">Welcome to Rosa</string>
-    <string name="welcome_title_text">Welcome to Rosa</string>
+    <string name="welcome_title">Hi, I’m Rosa</string>
 
-    <string name="welcome_desc">I can help you learn, get inspired, and work faster — and I can also understand images for you.</string>
-    <string name="welcome_desc_text">I can help you learn, get inspired, and work faster — ask me anything.</string>
-    <string name="suggestion_1">Coffee order\nItemized receipt</string>
-    <string name="suggestion_1_prompt">Convert the following purchase items into a clean Markdown table with columns Item, Category, Qty, Unit Price, Subtotal, and add a final Total row:\n1. Espresso Beans (Coffee) x3 @ $14.50\n2. Oat Milk 1L (Dairy-Alt) x6 @ $4.25\n3. Ceramic Pour-Over Dripper (Hardware) x2 @ $28.00\n4. Paper Filters 100pk (Consumable) x4 @ $6.75\n5. Digital Coffee Scale (Hardware) x1 @ $45.00\n6. Matcha Powder 100g (Tea) x2 @ $22.50\n7. Stainless Frothing Pitcher (Hardware) x2 @ $18.00\n8. Vanilla Syrup 750ml (Syrup) x3 @ $9.80</string>
-    <string name="suggestion_2">What is in this picture?</string>
+    <string name="welcome_desc">What’s on your mind?</string>
+    <string name="starter_plan">Help me plan my day</string>
+    <string name="starter_plan_prompt">Help me plan my day. Start by asking what I need to get done and how much time I have.</string>
+    <string name="starter_write">Draft a message</string>
+    <string name="starter_write_prompt">Help me write a message. Ask me who it’s for, what I want to say and how I want it to sound.</string>
+    <string name="starter_photo">Explore a photo</string>
+    <string name="starter_photo_prompt">What do you notice in this photo? Describe the main subject, then point out details I might have missed.</string>
+    <string name="starter_learn">Teach me something new</string>
+    <string name="starter_learn_prompt">Teach me something surprising about nature in three sentences, then ask me a question about it.</string>
     <string name="image_only_prompt">Describe this image in detail and point out the key information.</string>
-    <string name="suggestion_1_text">Group chat\nto action board</string>
-    <string name="suggestion_text_prompt">Turn the work group chat below into a clear Markdown action board with a `### Key Decisions` bullet list and a `### Action Items` table (header: | # | Owner | Task | Deadline |). Keep original names and times verbatim with no extra filler:\nAlex: We ship v2.0 next Wednesday, and all APIs must freeze by Friday EOD.\nMaya: I will share the redesigned home mockups in the group for sign-off before Thursday 18:00.\nKevin: I will handle Android crash fixes and regression testing, with the test report ready before Friday 16:00.\nChloe: I will prepare the app store release notes and promo screenshots before Saturday 12:00.\nDavid: I will finish deploying the staged rollout script before Monday 10:00 and stay on call on launch day.\nAlex: Great, final go/no-go meeting on Monday 14:00 in Room 3F, everyone attends.</string>
-    <string name="suggestion_2_text">Write a short poem about spring.</string>
     <string name="model_management">Model Management</string>
     <string name="image_scale_title">Image scale</string>
     <string name="image_scale_description">Vision models only: scales image dimensions before model input (chat preview stays original). Higher values keep more detail but add image tokens and slow first-token latency.</string>
@@ -130,7 +129,7 @@
     <string name="hint_server">Server address (e.g. 203.0.113.100:8888)</string>
     <string name="download">Download</string>
     <string name="load_model">Load Model</string>
-    <string name="hint_input">Message</string>
+    <string name="hint_input">Message Rosa</string>
     <string name="add_image">Add Image</string>
     <string name="image_attachment_remove">Remove attached image</string>
     <string name="image_attachment_loading">Loading image preview…</string>
@@ -493,10 +492,11 @@
     <string name="image_prompt_hint">Describe the picture, e.g. a ginger cat basking in the sun, photorealistic</string>
     <string name="image_model_hint">An image model is selected: type a description to draw it. Generation settings live in Model Configuration → Image.</string>
     <string name="t2i_mode_hint">Text-to-image mode</string>
-    <string name="welcome_title_image">Create an image</string>
-    <string name="welcome_desc_image">Describe what you want and the model draws it right on this device. Size, steps and other options live in Model Configuration.</string>
-    <string name="suggestion_image_1">An orange cat walking on the moon, photorealistic</string>
-    <string name="suggestion_image_2">A misty Jiangnan water town at dawn, ink-wash painting</string>
+    <string name="welcome_title_image">Let’s make art</string>
+    <string name="welcome_desc_image">Describe a scene or try one of these ideas.</string>
+    <string name="suggestion_image_1">A wild rose in soft watercolors</string>
+    <string name="suggestion_image_2">A lakeside cabin in a vintage travel poster</string>
+    <string name="suggestion_image_3">A tiny paper city at dusk</string>
     <string name="image_result_params">%1$d × %2$d · %3$d steps · CFG %4$s · seed %5$d</string>
     <string name="image_result_elapsed">%1$s</string>
 

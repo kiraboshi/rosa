@@ -23,7 +23,7 @@ object CrashReportUploader {
     private const val MAX_RESPONSE_BYTES = 16 * 1024
 
     fun displayHost(endpointUrl: String = DEFAULT_UPLOAD_URL): String =
-        runCatching { URL(endpointUrl).host }.getOrDefault("").ifBlank { "MobiInfer" }
+        runCatching { URL(endpointUrl).host }.getOrDefault("").ifBlank { "Rosa" }
 
     sealed interface UploadResult {
         data class Success(val reportId: String, val deduplicated: Boolean) : UploadResult

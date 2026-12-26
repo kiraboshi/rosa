@@ -1704,7 +1704,7 @@ class ModelManagerActivity : AppCompatActivity() {
                     val stagedUri = try {
                         val exportDir = File(cacheDir, "chat_exports").apply { mkdirs() }
                         exportDir.listFiles()?.forEach { old ->
-                            if (old.isFile && old.name.startsWith("mobiinfer-diagnostics-")) {
+                            if (old.isFile && (old.name.startsWith("rosa-diagnostics-") || old.name.startsWith("mobiinfer-diagnostics-"))) {
                                 old.delete()
                             }
                         }

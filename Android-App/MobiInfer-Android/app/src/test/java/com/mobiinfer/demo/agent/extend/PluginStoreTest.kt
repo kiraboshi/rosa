@@ -139,6 +139,21 @@ class PluginStoreTest {
     }
 
     @Test
+    fun historyStaysOrderedAndBoundedWhenTheClockMovesBackwards() {
+        val store = store()
+        store.install("weather", MANIFEST, "code 0")
+        val history = File(tempFolder.root, "plugins/weather/versions")
+        history.mkdirs()
+        File(history, "9000000000000000-0.js").writeText("old")
+        for (i in 1..12) assertTrue(store.update("weather", "code $i"))
+
+        val saved = history.listFiles()!!.sortedBy { it.name }.map { it.readText() }
+        assertEquals((2..11).map { "code $it" }, saved)
+        assertTrue(store.undo("weather"))
+        assertEquals("code 11", store.read("weather")!!.source)
+    }
+
+    @Test
     fun aPluginThatWasNeverChangedHasNothingToGoBackTo() {
         val store = store()
         store.install("weather", MANIFEST, "code one")

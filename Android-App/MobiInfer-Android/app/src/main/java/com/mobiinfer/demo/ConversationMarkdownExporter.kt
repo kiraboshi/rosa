@@ -193,7 +193,7 @@ object ConversationMarkdownExporter {
     fun buildSafeExportFileName(timestamp: String): String {
         val digits = timestamp.filter { it.isDigit() }.take(14)
         val suffix = digits.ifEmpty { "export" }
-        return "mobiinfer-chat-$suffix.md"
+        return "rosa-chat-$suffix.md"
     }
 
     internal fun truncateWithNotice(

@@ -129,7 +129,7 @@ android {
         // The native code only requires arm64-v8a (Android 5.0+), and the
         // app itself uses no Android 13+ APIs. The adaptive icon XML is
         // placed under mipmap-anydpi-v26/ so pre-Oreo devices fall back
-        // to the WebP icons in mipmap-{m,h,xh,xxh,xxxh}dpi/.
+        // to the layer-list icons in mipmap-anydpi/.
         minSdk = 24
         targetSdk = 36
         versionCode = 30

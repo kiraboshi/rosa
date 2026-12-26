@@ -14,7 +14,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,7 +23,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -94,19 +92,6 @@ class ChatAdapter(
         // emission doesn't burn main-thread CPU during co-resident workloads.
         private const val STREAM_RENDER_INTERVAL_MS = 66L
 
-        internal fun resolveChipsetLabel(
-            soc: String,
-            backendDescription: String = "",
-            isMediaTek: Boolean = false,
-        ): String? {
-            val trimmed = soc.trim()
-            val arch = HexagonArch.resolve(backendDescription, trimmed)
-            return when {
-                arch != null -> HexagonArch.displayName(trimmed).ifBlank { "Hexagon ${arch.skelTag}" }
-                isMediaTek -> trimmed.ifBlank { "MediaTek" }
-                else -> null
-            }
-        }
         // Decoded results are cached by path: ListAdapter rebinds every time the
         // list is submitted, and re-decoding a 1-2 MB PNG on the main thread on
         // each pass would stutter while the next image streams in.
@@ -418,6 +403,14 @@ class ChatAdapter(
         }
     }
 
+    // The draft keeps its welcome card so it can return after cancelling a download.
+    // Never include it in a transcript, including image preview updates.
+    override fun submitList(list: List<ChatMessage>?) = submitList(list, null)
+
+    override fun submitList(list: List<ChatMessage>?, commitCallback: Runnable?) {
+        super.submitList(list?.visibleChatRows(), commitCallback)
+    }
+
     override fun getItemViewType(position: Int): Int {
         return when (getItem(position)) {
             is ChatMessage.WelcomeCard -> TYPE_WELCOME
@@ -636,91 +629,35 @@ class ChatAdapter(
     }
 
     inner class WelcomeViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        private val tvWelcomeTitle: TextView = itemView.findViewById(R.id.tv_welcome_title)
-        private val tvWelcomeDesc: TextView = itemView.findViewById(R.id.tv_welcome_desc)
-        private val tvChipset: TextView = itemView.findViewById(R.id.tv_welcome_chipset)
-        private val btnSuggestion1: MaterialButton = itemView.findViewById(R.id.btn_suggestion_1)
-        private val btnSuggestion2: MaterialButton = itemView.findViewById(R.id.btn_suggestion_2)
+        private val title: TextView = itemView.findViewById(R.id.tv_welcome_title)
+        private val subtitle: TextView = itemView.findViewById(R.id.tv_welcome_desc)
+        private val first: TextView = itemView.findViewById(R.id.btn_suggestion_1)
+        private val second: TextView = itemView.findViewById(R.id.btn_suggestion_2)
+        private val third: TextView = itemView.findViewById(R.id.btn_suggestion_3)
 
-        private val ivWelcomeIcon: ImageView = itemView.findViewById(R.id.iv_welcome_icon)
-
-        private fun bindChipset(isImageMode: Boolean) {
-            val chip = resolveChipsetLabel(
-                soc = LlamaEngine.deviceSocModel,
-                backendDescription = LlamaEngine.getActiveBackendDescription(),
-                isMediaTek = LlamaEngine.isMediaTekDevice(),
-            )
-            if (isImageMode || chip == null) {
-                tvChipset.visibility = View.GONE
-                return
-            }
-
-            val context = itemView.context
-            val probing = !LlamaEngine.backendProbedFlow.value && !LlamaEngine.isMediaTekDevice()
-            val htpProbeCrashed = LlamaEngine.htpProbeCrashedFallbackFlow.value
-            val htpRejected = LlamaEngine.htpLoadRejectedFlow.value
-            val standard = htpProbeCrashed || htpRejected || !LlamaEngine.getActiveBackend().isHexagonNpu
-            val status = context.getString(when {
-                probing -> R.string.home_chipset_checking
-                htpProbeCrashed -> R.string.htp_probe_crashed_fallback
-                htpRejected -> R.string.home_chipset_htp_rejected
-                standard -> R.string.home_chipset_standard
-                else -> R.string.home_chipset_htp
-            })
-            val text = SpannableString(context.getString(R.string.home_chipset_summary, chip, status))
-            val chipStart = text.indexOf(chip)
-            val statusStart = text.lastIndexOf(status)
-            text.setSpan(
-                ForegroundColorSpan(MaterialColors.getColor(tvChipset, com.google.android.material.R.attr.colorPrimary)),
-                chipStart, chipStart + chip.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-            if (!probing) {
-                val statusColor = if (standard) R.color.welcome_chipset_standard else R.color.welcome_chipset_supported
-                text.setSpan(
-                    ForegroundColorSpan(ContextCompat.getColor(context, statusColor)),
-                    statusStart, statusStart + status.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-            tvChipset.text = text
-            tvChipset.visibility = View.VISIBLE
+        private fun TextView.action(label: Int, icon: Int, prompt: Int = label) {
+            setText(label)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, R.drawable.ic_starter_arrow, 0)
+            setOnClickListener { onSuggestionClick?.invoke(context.getString(prompt)) }
         }
 
         fun bind(item: ChatMessage.WelcomeCard) {
-            bindChipset(item.isImageMode)
-            val ctx = itemView.context
-            ivWelcomeIcon.visibility = if (item.isImageMode) View.VISIBLE else View.GONE
+            title.setText(if (item.isImageMode) R.string.welcome_title_image else R.string.welcome_title)
+            subtitle.setText(if (item.isImageMode) R.string.welcome_desc_image else R.string.welcome_desc)
             if (item.isImageMode) {
-                tvWelcomeTitle.setText(R.string.welcome_title_image)
-                tvWelcomeDesc.setText(R.string.welcome_desc_image)
-                btnSuggestion1.setText(R.string.suggestion_image_1)
-                btnSuggestion2.setText(R.string.suggestion_image_2)
-                btnSuggestion1.setIconResource(R.drawable.ic_image)
-                btnSuggestion2.setIconResource(R.drawable.ic_image)
-                btnSuggestion1.setOnClickListener { onSuggestionClick?.invoke(btnSuggestion1.text.toString()) }
-                btnSuggestion2.setOnClickListener { onSuggestionClick?.invoke(btnSuggestion2.text.toString()) }
+                first.action(R.string.suggestion_image_1, R.drawable.ic_starter_flower)
+                second.action(R.string.suggestion_image_2, R.drawable.ic_starter_photo)
+                third.action(R.string.suggestion_image_3, R.drawable.ic_starter_idea)
                 return
             }
+            first.action(R.string.starter_plan, R.drawable.ic_starter_plan, R.string.starter_plan_prompt)
+            second.action(R.string.starter_write, R.drawable.ic_starter_write, R.string.starter_write_prompt)
             if (item.isTextOnly) {
-                tvWelcomeTitle.setText(R.string.welcome_title_text)
-                tvWelcomeDesc.setText(R.string.welcome_desc_text)
-                btnSuggestion1.setText(R.string.suggestion_1)
-                btnSuggestion2.setText(R.string.suggestion_1_text)
-                btnSuggestion1.setIconResource(R.drawable.ic_lightbulb)
-                btnSuggestion2.setIconResource(R.drawable.ic_lightbulb)
+                third.action(R.string.starter_learn, R.drawable.ic_starter_idea, R.string.starter_learn_prompt)
             } else {
-                tvWelcomeTitle.setText(R.string.welcome_title)
-                tvWelcomeDesc.setText(R.string.welcome_desc)
-                btnSuggestion1.setText(R.string.suggestion_1)
-                btnSuggestion2.setText(R.string.suggestion_2)
-                btnSuggestion1.setIconResource(R.drawable.ic_lightbulb)
-                btnSuggestion2.setIconResource(R.drawable.ic_image)
-            }
-            val s1 = ctx.getString(R.string.suggestion_1_prompt)
-            btnSuggestion1.setOnClickListener { onSuggestionClick?.invoke(s1) }
-            if (item.isTextOnly) {
-                btnSuggestion2.setOnClickListener { onSuggestionClick?.invoke(ctx.getString(R.string.suggestion_text_prompt)) }
-            } else {
-                btnSuggestion2.setOnClickListener { onSuggestionImageClick?.invoke() }
+                third.setText(R.string.starter_photo)
+                third.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_starter_photo, 0, R.drawable.ic_starter_arrow, 0)
+                third.setOnClickListener { onSuggestionImageClick?.invoke() }
             }
         }
     }

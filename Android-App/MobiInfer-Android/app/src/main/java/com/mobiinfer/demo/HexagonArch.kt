@@ -18,6 +18,20 @@ enum class HexagonArch(val version: Int, val skelTag: String) {
     V85(85, "v85");
 
     companion object {
+        internal fun resolveChipsetLabel(
+            soc: String,
+            backendDescription: String = "",
+            isMediaTek: Boolean = false,
+        ): String? {
+            val trimmed = soc.trim()
+            val arch = HexagonArch.resolve(backendDescription, trimmed)
+            return when {
+                arch != null -> HexagonArch.displayName(trimmed).ifBlank { "Hexagon ${arch.skelTag}" }
+                isMediaTek -> trimmed.ifBlank { "MediaTek" }
+                else -> null
+            }
+        }
+
         val ALL_SKEL_TAGS: Set<String> = entries.mapTo(LinkedHashSet()) { it.skelTag }
 
         private data class SocSpec(

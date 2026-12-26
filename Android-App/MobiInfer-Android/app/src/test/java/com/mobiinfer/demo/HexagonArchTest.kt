@@ -205,16 +205,16 @@ class HexagonArchTest {
 
     @Test
     fun chatAdapterChipsetLabelFormatsVariantsAndHandlesNonQualcommDevices() {
-        assertEquals("Snapdragon 8 Elite Gen 5", ChatAdapter.resolveChipsetLabel("SM8850"))
-        assertEquals("Snapdragon 8 Elite Gen 5 (SM8850P)", ChatAdapter.resolveChipsetLabel("SM8850P"))
-        assertEquals("Snapdragon 8 Elite Gen 5 (SM8850-AC)", ChatAdapter.resolveChipsetLabel("SM8850-AC"))
-        assertEquals("Snapdragon 8 Elite (SM8750-AB)", ChatAdapter.resolveChipsetLabel("SM8750-AB"))
-        assertEquals("SM8975P", ChatAdapter.resolveChipsetLabel("SM8975P"))
-        assertEquals("UNKNOWN_QCOM", ChatAdapter.resolveChipsetLabel("UNKNOWN_QCOM", backendDescription = "Hexagon NPU (v81)"))
-        assertEquals("Hexagon v81", ChatAdapter.resolveChipsetLabel("", backendDescription = "Hexagon NPU (v81)"))
-        assertEquals("MT6991", ChatAdapter.resolveChipsetLabel("MT6991", isMediaTek = true))
-        assertEquals("MediaTek", ChatAdapter.resolveChipsetLabel("", isMediaTek = true))
-        assertNull(ChatAdapter.resolveChipsetLabel("Exynos 2400"))
-        assertNull(ChatAdapter.resolveChipsetLabel(""))
+        assertEquals("Snapdragon 8 Elite Gen 5", HexagonArch.resolveChipsetLabel("SM8850"))
+        assertEquals("Snapdragon 8 Elite Gen 5 (SM8850P)", HexagonArch.resolveChipsetLabel("SM8850P"))
+        assertEquals("Snapdragon 8 Elite Gen 5 (SM8850-AC)", HexagonArch.resolveChipsetLabel("SM8850-AC"))
+        assertEquals("Snapdragon 8 Elite (SM8750-AB)", HexagonArch.resolveChipsetLabel("SM8750-AB"))
+        assertEquals("SM8975P", HexagonArch.resolveChipsetLabel("SM8975P"))
+        assertEquals("UNKNOWN_QCOM", HexagonArch.resolveChipsetLabel("UNKNOWN_QCOM", backendDescription = "Hexagon NPU (v81)"))
+        assertEquals("Hexagon v81", HexagonArch.resolveChipsetLabel("", backendDescription = "Hexagon NPU (v81)"))
+        assertEquals("MT6991", HexagonArch.resolveChipsetLabel("MT6991", isMediaTek = true))
+        assertEquals("MediaTek", HexagonArch.resolveChipsetLabel("", isMediaTek = true))
+        assertNull(HexagonArch.resolveChipsetLabel("Exynos 2400"))
+        assertNull(HexagonArch.resolveChipsetLabel(""))
     }
 }

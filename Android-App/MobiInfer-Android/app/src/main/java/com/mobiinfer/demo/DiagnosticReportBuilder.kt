@@ -119,7 +119,7 @@ object DiagnosticReportBuilder {
     fun buildSafeDiagnosticFileName(timestamp: String): String {
         val digits = timestamp.filter { it.isDigit() }.take(14)
         val suffix = digits.ifEmpty { "report" }
-        return "mobiinfer-diagnostics-$suffix.txt"
+        return "rosa-diagnostics-$suffix.txt"
     }
 
     /**

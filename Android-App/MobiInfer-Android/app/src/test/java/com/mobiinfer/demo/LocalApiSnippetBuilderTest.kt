@@ -162,9 +162,9 @@ class LocalApiSnippetBuilderTest {
         val root = parseJsonObject(json)
 
         assertEquals("https://opencode.ai/config.json", root["\$schema"])
-        assertEquals("mobiinfer/qwen3.5-35b-a3b", root["model"])
+        assertEquals("rosa/qwen3.5-35b-a3b", root["model"])
 
-        val provider = (root["provider"] as Map<String, Any?>)["mobiinfer"] as Map<String, Any?>
+        val provider = (root["provider"] as Map<String, Any?>)["rosa"] as Map<String, Any?>
         assertEquals("Rosa Local", provider["name"])
         assertEquals("@ai-sdk/openai-compatible", provider["npm"])
 
@@ -185,7 +185,7 @@ class LocalApiSnippetBuilderTest {
         // When thinking is disabled and context is smaller, reasoning=false and output <= context/2.
         val noThinkSpec = spec.copy(supportsThinking = false, contextLimit = 4096)
         val root2 = parseJsonObject(LocalApiSnippetBuilder.buildOpenCodeJson(noThinkSpec))
-        val modelObj2 = (((root2["provider"] as Map<String, Any?>)["mobiinfer"] as Map<String, Any?>)["models"] as Map<String, Any?>)["qwen3.5-35b-a3b"] as Map<String, Any?>
+        val modelObj2 = (((root2["provider"] as Map<String, Any?>)["rosa"] as Map<String, Any?>)["models"] as Map<String, Any?>)["qwen3.5-35b-a3b"] as Map<String, Any?>
         assertEquals(false, modelObj2["reasoning"])
         val limit2 = modelObj2["limit"] as Map<String, Any?>
         assertEquals(4096L, limit2["context"])
@@ -209,7 +209,7 @@ class LocalApiSnippetBuilderTest {
 
         // Default: placeholder used everywhere, real key never leaked.
         val redactedJson = LocalApiSnippetBuilder.buildOpenCodeJson(baseSpec)
-        val redactedOpts = ((parseJsonObject(redactedJson)["provider"] as Map<String, Any?>)["mobiinfer"] as Map<String, Any?>)["options"] as Map<String, Any?>
+        val redactedOpts = ((parseJsonObject(redactedJson)["provider"] as Map<String, Any?>)["rosa"] as Map<String, Any?>)["options"] as Map<String, Any?>
         assertEquals(LocalApiSnippetBuilder.PLACEHOLDER_API_KEY, redactedOpts["apiKey"])
         assertFalse(redactedJson.contains("demo-tok"))
 
@@ -224,7 +224,7 @@ class LocalApiSnippetBuilderTest {
         // Opt-in: real key included and safely escaped for both JSON and POSIX shell.
         val realSpec = baseSpec.copy(includeRealApiKey = true)
         val realJson = LocalApiSnippetBuilder.buildOpenCodeJson(realSpec)
-        val realOpts = ((parseJsonObject(realJson)["provider"] as Map<String, Any?>)["mobiinfer"] as Map<String, Any?>)["options"] as Map<String, Any?>
+        val realOpts = ((parseJsonObject(realJson)["provider"] as Map<String, Any?>)["rosa"] as Map<String, Any?>)["options"] as Map<String, Any?>
         assertEquals(sampleToken, realOpts["apiKey"])
 
         val realSummary = LocalApiSnippetBuilder.buildOpenAiCompatibleSummary(realSpec)
@@ -275,7 +275,7 @@ class LocalApiSnippetBuilderTest {
         val json = LocalApiSnippetBuilder.buildOpenCodeJson(spec)
         assertTrue(json.contains("\\u0007"))
         val parsed = parseJsonObject(json)
-        val modelObj = (((parsed["provider"] as Map<String, Any?>)["mobiinfer"] as Map<String, Any?>)["models"] as Map<String, Any?>)["m1"] as Map<String, Any?>
+        val modelObj = (((parsed["provider"] as Map<String, Any?>)["rosa"] as Map<String, Any?>)["models"] as Map<String, Any?>)["m1"] as Map<String, Any?>
         assertEquals("Model\u0007Bell", modelObj["name"])
     }
 }

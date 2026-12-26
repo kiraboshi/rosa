@@ -178,10 +178,10 @@ internal class ChatExportCoordinator(
     companion object {
         private const val TAG = "ChatExportCoordinator"
         private const val EXPORT_DIR_NAME = "chat_exports"
-        private const val EXPORT_FILE_PREFIX = "mobiinfer-chat-"
+        private const val EXPORT_FILE_PREFIX = "rosa-chat-"
 
         /**
-         * Prunes prior staged `mobiinfer-chat-*` exports inside `cacheDir/chat_exports/`
+         * Prunes prior staged chat exports inside `cacheDir/chat_exports/`
          * and writes the fresh UTF-8 Markdown file.
          */
         internal fun stageExportFile(
@@ -191,7 +191,7 @@ internal class ChatExportCoordinator(
         ): File {
             val exportDir = File(cacheDir, EXPORT_DIR_NAME).apply { mkdirs() }
             exportDir.listFiles()?.forEach { old ->
-                if (old.isFile && old.name.startsWith(EXPORT_FILE_PREFIX)) {
+                if (old.isFile && (old.name.startsWith(EXPORT_FILE_PREFIX) || old.name.startsWith("mobiinfer-chat-"))) {
                     old.delete()
                 }
             }
