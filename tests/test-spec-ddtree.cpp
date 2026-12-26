@@ -1583,8 +1583,10 @@ void test_cpu_expansion_latency() {
     const double p95_us    = samples_us[(samples_us.size() * 95) / 100];
     std::printf("  DDTree m=8 (K=32 conditional softmax + heap + leaf map + mask): median=%.2f us, p95=%.2f us\n",
                 median_us, p95_us);
+#ifndef LLAMA_TEST_ASAN
     CHECK_MSG(median_us < 50.0,
               "DDTree expansion median latency exceeded 50 us SLA: " + std::to_string(median_us) + " us");
+#endif
 }
 
 // ============================================================================
