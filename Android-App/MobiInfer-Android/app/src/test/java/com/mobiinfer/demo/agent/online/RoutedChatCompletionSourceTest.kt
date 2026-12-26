@@ -84,15 +84,81 @@ class RoutedChatCompletionSourceTest {
     /** The phone's own source, noting its calls in the log the router keeps. */
     private fun onPhone(events: List<StreamEvent>, failure: Exception? = null) = Scripted(events, failure, noted = calls to phone)
 
-    private fun router(local: ChatCompletionSource, online: ChatCompletionSource) = RoutedChatCompletionSource(
+    private fun router(
+        local: ChatCompletionSource,
+        online: ChatCompletionSource,
+        agentSession: String? = null,
+        localReady: Boolean = true,
+        routeFor: (String?) -> ChatRoute = { route },
+    ) = RoutedChatCompletionSource(
         local = local,
         online = online,
-        route = { route },
+        route = routeFor,
+        agentSession = { agentSession },
+        canFallBack = { localReady },
         settings = { OnlineSettings(model = "deepseek-flash") },
         calls = calls,
         meter = meter,
         onFallBack = { fellBack++ },
     )
+
+    @Test
+    fun onlinePlainChatBeforeAnyAgentRunNeedsNoLoopbackServer() = runBlocking {
+        val local = onPhone(emptyList(), failure = IllegalStateException("The agent harness needs the loopback server"))
+        val online = Scripted(answered)
+        // The screen has selected Online, but the agent has no active conversation.
+        val source = router(local, online, localReady = false) { id ->
+            if (id == "plain") ChatRoute.ONLINE else ChatRoute.ON_DEVICE
+        }
+        val turn = OnlineTurn(source, "plain")
+
+        assertEquals("Hi", turn.stream(request).toList().joinToString(""))
+        assertEquals("deepseek-flash", turn.model)
+        assertEquals(listOf(request), online.asked)
+        assertTrue(local.asked.isEmpty())
+    }
+
+    @Test
+    fun plainChatAndTheLastAgentSessionUseTheirOwnRoutes() = runBlocking {
+        val local = onPhone(answered)
+        val online = Scripted(answered)
+        val source = router(local, online, agentSession = "previous") { id ->
+            if (id == "plain") ChatRoute.ONLINE else ChatRoute.ON_DEVICE
+        }
+        val turn = OnlineTurn(source, "plain")
+        turn.stream(request).toList()
+        assertTrue(local.asked.isEmpty())
+        assertEquals("deepseek-flash", turn.model)
+        source.stream(request).toList()
+        assertEquals(1, online.asked.size)
+        assertEquals(1, local.asked.size)
+    }
+
+    @Test
+    fun switchingOffOnlineBeforeCollectionKeepsTheRequestOnDevice() = runBlocking {
+        val local = onPhone(answered)
+        val online = Scripted(answered)
+        route = ChatRoute.ONLINE
+        val pending = OnlineTurn(router(local, online), "plain").stream(request)
+        route = ChatRoute.ON_DEVICE
+        pending.toList()
+        assertTrue(online.asked.isEmpty())
+        assertEquals(listOf(request), local.asked)
+    }
+
+    @Test
+    fun withoutLoopbackTheOnlineErrorIsReturnedWithoutTryingThePhone() = runBlocking {
+        val local = onPhone(answered)
+        val problem = OnlineException("The online model did not answer in time.")
+        val online = Scripted(emptyList(), failure = problem)
+        route = ChatRoute.ONLINE
+        val turn = OnlineTurn(router(local, online, localReady = false), "plain")
+        val error = runCatching { turn.stream(request).toList() }.exceptionOrNull()
+        assertEquals(problem, error)
+        assertTrue(local.asked.isEmpty())
+        assertEquals(0, fellBack)
+        assertFalse(meter.reading().active)
+    }
 
     @Test
     fun aChatOnThePhoneIsAskedAsBefore() = runBlocking {

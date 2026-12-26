@@ -5108,7 +5108,14 @@ class MainActivity : AppCompatActivity() {
         val imageProcessingMs = if (isImagePrefilled) pendingImageProcessingMs else null
         // A conversation switched to the online model is answered there. A turn with a picture stays on the
         // phone: the picture was read into its context already.
-        val online = if (!isImagePrefilled && goesOnline()) OnlineTurn(AgentRuntimeProvider.online(applicationContext).source) else null
+        val conversationId = currentConversationId
+        val online = if (!isImagePrefilled && conversationId != null &&
+            AgentRuntimeProvider.routeOf(applicationContext, conversationId) == ChatRoute.ONLINE
+        ) {
+            OnlineTurn(AgentRuntimeProvider.online(applicationContext).source, conversationId)
+        } else null
+        // Capture the same conversation's messages before waiting for a context refresh or switching chats.
+        val onlineAnswer = online?.stream(onlineRequest(promptOverride ?: userMsg))
         val resetStatsForTextOnlyTurn = !isImagePrefilled
         isImagePrefilled = false
         pendingImageProcessingMs = null
@@ -5185,7 +5192,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } else null
             // A conversation switched to the online model is answered there, in the text form this collector expects.
-            val answer: Flow<String> = online?.stream(onlineRequest(promptOverride ?: userMsg))
+            val answer: Flow<String> = onlineAnswer
                 ?: engine.sendUserPrompt(promptOverride ?: userMsg)
             answer
                 .onCompletion { cause ->
