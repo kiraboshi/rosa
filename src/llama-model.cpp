@@ -1856,19 +1856,13 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     }
 
     if (llama_supports_gpu_offload()) {
-        const int n_gpu = std::min(n_gpu_layers, int(hparams.n_layer));
-
-        int n_repeating = n_gpu;
-        if (n_repeating > 0) {
+        // Recurrent passes share weights. Count the placements assigned above,
+        // including the output layer once, regardless of the number of passes.
+        if (act_gpu_layers > 0) {
             LLAMA_LOG_INFO("%s: offloading output layer to GPU\n", __func__);
-            n_repeating--;
         }
-        LLAMA_LOG_INFO("%s: offloading %d repeating layers to GPU\n", __func__, n_repeating);
-
-        const int max_backend_supported_layers = hparams.n_layer + 1;
-        const int max_offloadable_layers       = hparams.n_layer + 1;
-
-        LLAMA_LOG_INFO("%s: offloaded %d/%d layers to GPU\n", __func__, std::min(n_gpu_layers, max_offloadable_layers), max_backend_supported_layers);
+        LLAMA_LOG_INFO("%s: offloading %d repeating layers to GPU\n", __func__, std::max(0, act_gpu_layers - 1));
+        LLAMA_LOG_INFO("%s: offloaded %d/%d layers to GPU\n", __func__, act_gpu_layers, n_layer_physical + 1);
     }
 
     // print memory requirements per buffer type

@@ -97,6 +97,7 @@ def validate_apk_packaging(
     apk_path: Path,
     *,
     require_imagegen: bool = False,
+    variant: Optional[str] = None,
     min_align: int = DEFAULT_MIN_ALIGN,
 ) -> Tuple[List[str], dict]:
     errors: List[str] = []
@@ -109,7 +110,13 @@ def validate_apk_packaging(
         return [f"APK not found: {apk_path}"], stats
 
     required = list(BASE_REQUIRED_LIBS)
-    if require_imagegen:
+    if variant:
+        required.append("libggml-cpu.so")
+    if variant == "accelerated":
+        required.extend(("libggml-vulkan.so", "libggml-hexagon.so"))
+        for arch in ("v73", "v75", "v79", "v81", "v85"):
+            required.extend((f"libggml-htp-{arch}.so", f"libggml-htp-img-{arch}.so"))
+    if require_imagegen or variant == "accelerated":
         required.extend(IMAGEGEN_REQUIRED_LIBS)
 
     found: collections.Counter[str] = collections.Counter()
@@ -173,6 +180,11 @@ def validate_apk_packaging(
             else:
                 stats["arm64_so_count"] += 1
 
+    if variant == "cpu":
+        for name in found:
+            if name in (*IMAGEGEN_REQUIRED_LIBS, "libggml-vulkan.so", "libggml-hexagon.so") or name.startswith("libggml-htp-"):
+                errors.append(f"unexpected library in CPU build: {name}")
+
     for req in required:
         if found[req] == 0:
             errors.append(f"missing required library: {ABI_PREFIX}{req}")
@@ -191,6 +203,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Also require libimagegen.so and libstable-diffusion.so",
     )
     parser.add_argument(
+        "--variant", choices=("cpu", "accelerated"),
+        help="Check the complete native library set for a Rosa release variant",
+    )
+    parser.add_argument(
         "--min-align",
         type=int,
         default=DEFAULT_MIN_ALIGN,
@@ -200,6 +216,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     errors, stats = validate_apk_packaging(
         args.apk,
+        variant=args.variant,
         require_imagegen=args.require_imagegen,
         min_align=args.min_align,
     )
