@@ -393,7 +393,9 @@ void test_adaptive_len_unit() {
         const auto t1 = std::chrono::steady_clock::now();
         const double avg_us = std::chrono::duration<double, std::micro>(t1 - t0).count() / 10000.0;
         std::printf("  [PERF] adaptive_len_select avg=%.4f us (SLA < 1.0 us, sink=%d)\n", avg_us, (int) sink);
+#ifndef LLAMA_TEST_ASAN
         CHECK(avg_us < 1.0);
+#endif
     }
 }
 
@@ -594,8 +596,10 @@ void test_ngram_prematch_unit() {
         std::printf("  [PERF] ngram 32K sliding window: hits=%d/500 p50=%.3f us p99=%.3f us (SLA < 100 us)\n",
                     hits, p50, p99);
         CHECK(hits >= 200);
+#ifndef LLAMA_TEST_ASAN
         CHECK(p50 < 20.0);
         CHECK(p99 < 100.0);
+#endif
 
         // Pathological all-identical tokens (worst-case hash collision chain) must still be < 100 us!
         std::vector<llama_token> patho(20000, 7);
@@ -613,7 +617,9 @@ void test_ngram_prematch_unit() {
         std::sort(patho_us.begin(), patho_us.end());
         const double patho_p99 = patho_us[99];
         std::printf("  [PERF] ngram pathological 20K identical tokens: p99=%.3f us (SLA < 100 us)\n", patho_p99);
+#ifndef LLAMA_TEST_ASAN
         CHECK(patho_p99 < 100.0);
+#endif
     }
 
     // 2f. Env config resolver check.
@@ -1542,7 +1548,9 @@ void run_offline_quantification() {
 
         CHECK(st.stats.hit_rate() > 0.25);
         CHECK(st.stats.accept_rate() > 0.60);
+#ifndef LLAMA_TEST_ASAN
         CHECK(p99 < 100.0);
+#endif
     }
 }
 

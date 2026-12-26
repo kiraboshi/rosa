@@ -1,96 +1,70 @@
-# Rosa · Android App
+# Build Rosa Agent for Android
 
-**English** | [中文](README_zh.md)
+[Using Rosa](../README.md) · **English** · [中文](README_zh.md)
 
-**Rosa** (formerly MobiInfer) is the on-device **Android** app shipped with the **MobiInfer-Android** repository. It runs large multimodal models **fully locally on a Qualcomm Hexagon NPU (HTP)** — no server, no data leaves the device.
+The default build installs **Rosa Agent** alongside upstream MobiInfer. The Kotlin namespace and base application ID remain `com.mobiinfer.demo`. Gradle adds `.fork` to the installed application ID and disables the upstream update feed. Models download separately through **Model Management**.
 
-> See **[DEPLOY.md](../DEPLOY.md)** at the repository root for deployment and installation, and **[README](../README.md)** for the engine's capabilities and architecture.
+## Build a CPU debug APK
 
----
+This is the simplest source build for trying the assistant on an ARM64 phone. It omits Hexagon acceleration and image generation. The minimum Android API level is 24. Available memory and storage determine which models you can load.
 
-## Current capabilities
+Use a Linux shell with Git, Python 3, JDK 21, the Android SDK and platform tools. Set `ANDROID_HOME` to the SDK directory, put `sdkmanager` and `adb` on your path, and leave `HEXAGON_SDK_ROOT` unset for this build. These SDK package versions match [Android CI](../.github/workflows/regression.yml).
 
-| Capability | Status |
-| --- | --- |
-| Fully on-device inference | ✅ No remote server; all inference runs on the phone |
-| **Qualcomm Hexagon NPU (HTP)** acceleration | ✅ LLM **and** vision encoder run on the NPU |
-| **MiniCPM-V 4.7 35B-A3B** (MoE) on-device | ✅ Routed experts streamed from flash on demand (LES) |
-| **DSpark** speculative decoding | ✅ Q8_0 draft, up to 3 draft tokens by default (enabled by default) |
-| Multimodal I/O | ✅ Text chat + image Q&A |
-| In-app **Model Manager** | ✅ Downloads model bundles from ModelScope with `SHA256SUMS` verification |
-| Qwen3-VL-4B (HTP) | ✅ Available as a second model |
-
-> Keep in mind: some vision operators (e.g. position-embedding `UPSCALE`) currently fall back to CPU. Only Hexagon **v79** (validated) is targeted; v73+ builds are produced but not validated on this branch.
-
-## Supported models
-
-This NPU branch offers five entries in **Model Manager** (the upstream demo's other variants are intentionally not shipped here):
-
-| Model | Quant | Size | Notes |
-| --- | --- | --- | --- |
-| **MiniCPM-V 4.7 35B-A3B** | Q3 (mixed, tiled experts) | **~17 GB** | Main target. MoE experts streamed from flash; needs Hexagon v79 + ≥12 GB RAM |
-| **Qwen3.5-35B-A3B** | Q4_K_M (tiled experts) | **~25 GB** | `qwen35moe`, vision + text, LES + DFlash |
-| **Sage-A1.5 35B-A3B** | Q4_K_M (tiled experts) | **~25 GB** | `qwen35moe`, vision + text (agentic), 41 expert layers, LES |
-| **Qwen3-30B-A3B** | Q4_K_M (tiled experts) | **~20 GB** | `qwen3moe`, text-only, LES + external experts |
-| **Qwen3-VL-4B-Instruct** | Q4_K_M | ~3.3 GB | Vision-language; language + vision on HTP |
-
-The 4.7 bundle is **not a single GGUF**. It ships a resident main model, a padded F16 `mmproj`, a Q8_0 DSpark draft, and 40 tiled expert layer files:
-
-```text
-files/models/minicpm-v-4_7/
-├── minicpm47-les-hexagon.gguf                     # main model (no routed experts)
-├── mmproj-MiniCPM-V-4_7-real-f16-pad4320.gguf     # vision encoder (F16)
-├── dspark-MiniCPM-V-4_7-q8_0.gguf                 # DSpark draft (Q8_0, required)
-└── experts-htp-tiled/
-    ├── manifest.json
-    └── layer_000.bin ... layer_039.bin
+```sh
+sdkmanager "platforms;android-36.1" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;4.1.2"
+git clone https://github.com/kiraboshi/rosa.git
+cd rosa/Android-App/MobiInfer-Android
+./gradlew -PenableVulkan=false -PnativeBuildJobs=3 :app:assembleDebug
 ```
 
-Keep the main model and `experts-htp-tiled/` from the same bundle — a mismatch or missing expert file refuses to load.
+Connect an ARM64 device with USB debugging enabled and authorize the computer. Install the debug APK from the same directory.
 
-## Requirements
+```sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
-- Qualcomm Snapdragon device with **Hexagon v79** NPU
-- Android 8.0 (API 26)+, **arm64-v8a**
-- **≥ 12 GB RAM** (4.7 35B-A3B validated on 12 GB devices)
-- **≥ 17 GB free fast (UFS) storage** — experts are read from flash on demand
-- Wi‑Fi for the initial ~17 GB model download
+Launch **Rosa Agent** and [try your first task](../README.md#get-started). The app starts its own internal server for compatible local chat models. Leave the external **Local API Server** and LAN access off unless you want other clients to use the model.
 
-## Install & run
+## Choose a different build
 
-Pre-built APKs are published in the [Releases](https://github.com/IPADS-SAI/Mobiinfer-Android/releases) of the parent repository. Install, then download the model from the in-app **Model Manager** and start chatting.
+### Reuse native libraries for Kotlin or resource changes
 
-Full step-by-step (including manual sideloading, CLI usage, performance figures, and troubleshooting) is in **[../DEPLOY.md](../DEPLOY.md)**.
+Use the matching upstream release APK and its published checksums as build inputs. The [extraction script](../scripts/dev/extract-prebuilt-natives.py) checks the APK and writes a manifest. Gradle checks the libraries against that manifest before packaging. The native code must match this checkout’s JNI interfaces.
 
-## Build from source
+Put the APK and checksum file in the parent directory and start at the repository root.
 
-Requirements: Android Studio (Giraffe+), Android SDK + NDK `27.0.12077973`, CMake `4.1.2` (SDK), Python 3, and the Hexagon SDK (`HEXAGON_SDK_ROOT` / `HEXAGON_TOOLS_ROOT`).
+```sh
+python3 scripts/dev/extract-prebuilt-natives.py \
+  --apk ../MobiInfer-Android-v0.5.12.apk \
+  --sha256sums ../SHA256SUMS \
+  --out ../mobiinfer-prebuilt-natives
+cd Android-App/MobiInfer-Android
+./gradlew -PprebuiltNatives=../../../mobiinfer-prebuilt-natives :app:assembleDebug
+```
 
-Initialize the image-engine submodule (and its pinned nested `ggml`) before building with text-to-image enabled:
+### Build with Hexagon and image generation
 
-```bash
+Set `HEXAGON_SDK_ROOT` and `HEXAGON_TOOLS_ROOT` to your Qualcomm SDK and tools directories. The chat engine builds from this repository. Image generation also needs the pinned stable-diffusion.cpp and ggml submodules. Start at the repository root.
+
+```sh
 git submodule sync -- third_party/stable-diffusion.cpp
 git submodule update --init --checkout -- third_party/stable-diffusion.cpp
 git -C third_party/stable-diffusion.cpp submodule sync -- ggml
 git -C third_party/stable-diffusion.cpp submodule update --init --checkout -- ggml
-
-# from Android-App/MobiInfer-Android
-export HEXAGON_SDK_ROOT=/path/to/hexagon-sdk/6.7.0.0
-export HEXAGON_TOOLS_ROOT=$HEXAGON_SDK_ROOT/tools/HEXAGON_Tools/21.0.04
+cd Android-App/MobiInfer-Android
 ./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The chat/MoE inference engine lives at the top of the enclosing repository and is reached directly by relative path (`-DLLAMA_SRC`). Only the image engine (`third_party/stable-diffusion.cpp` and its nested `ggml`) uses git submodules; Android builds replay `patches/sdcpp/` into an isolated copy under `app/build/imagegen-source/` via `tools/imagegen/prepare-sdcpp` without modifying the submodule checkout. Pass `-PskipImageGen=1` to skip compiling imagegen during chat/MoE-only Debug builds.
+The build applies [image engine patches](../patches/sdcpp) to an isolated copy. For a chat-only debug build, pass `-PskipImageGen=1` to skip image engine compilation.
 
-- Application ID / package: **`com.mobiinfer.demo`**
-- Native libraries: `libmobiinfer.so` (chat/MoE host driver + `libggml-htp-v*.so` DSP skeletons; use `-PhtpSkels=v79` to select versions) and `libimagegen.so` + `libstable-diffusion.so` (`libggml-htp-img-v73/v75/v79/v81/v85.so` DSP skeletons)
+## Test and explore
 
-## Repository layout
+Run host JVM tests from `Android-App/MobiInfer-Android` with `./gradlew :app:testDebugUnitTest`. Use the same Gradle properties as your chosen build. Test overlays, permission dialogs and folded or unfolded layouts on Android.
 
-| Path | Contents |
+| Area | Source |
 | --- | --- |
-| `MobiInfer-Android/` | Android client (Kotlin + NDK) |
-| `../` (repository root) | The shared inference engine (built by the client via `-DLLAMA_SRC`) |
-| `docs/` | app-level benchmark data |
-| `assets/` | benchmark assets |
+| Conversation, tool calls and subagents | [Agent runtime](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent) |
+| Android actions and consent | [Device tools](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent/device) |
+| Skills, plugins and prompts | [Extensions](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent/extend) |
+| Panels and the wide-screen layout | [Panel tools](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent/ui) · [Stage and dashboard](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/monitor) |
+| Local model integration | [Native bridge](MobiInfer-Android/app/src/main/cpp) · [Gradle configuration](MobiInfer-Android/app/build.gradle.kts) |
