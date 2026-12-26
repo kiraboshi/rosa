@@ -168,9 +168,14 @@ jobs:
       - run: bash scripts/run-regression-suite.sh --tier L0 --skip-android --skip-cpp
 
   android:
-    name: Android Unit Tests & 16KB APK
+    name: ${{ matrix.variant == 'cpu' && 'Android Unit Tests & 16KB APK' || 'Android Vulkan + Hexagon APK' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.variant == 'cpu' && 60 || 120 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Manual runs exercise both release builds without signing or creating a tag.
+        variant: ${{ fromJSON((github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '["cpu","accelerated"]' || '["cpu"]') }}
     defaults:
       run:
         working-directory: Android-App/MobiInfer-Android
@@ -210,6 +215,13 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-36.1" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;4.1.2"
+      - name: Prepare Vulkan, Hexagon and the pinned image engine
+        if: matrix.variant == 'accelerated'
+        working-directory: .
+        run: |
+          bash scripts/ci/setup-android-accelerators.sh
+          git submodule update --init --checkout -- third_party/stable-diffusion.cpp
+          git -C third_party/stable-diffusion.cpp submodule update --init --checkout -- ggml
       - name: Install ccache for Android NDK builds
         run: |
           sudo apt-get update
@@ -217,12 +229,13 @@ jobs:
       - name: Configure ccache (Android NDK)
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: android-ndk-arm64
+          key: android-ndk-arm64-${{ matrix.variant }}
           max-size: 2G
       - name: Run Android JVM tests
+        if: matrix.variant == 'cpu'
         run: ./gradlew --no-daemon --build-cache --max-workers=3 -PenableVulkan=false :app:testDebugUnitTest
       - name: Assemble CPU debug app and instrumentation APKs
-        if: github.ref_type != 'tag'
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
         run: |
           ./gradlew --no-daemon --build-cache --max-workers=3 -PenableVulkan=false -PnativeBuildJobs=3 \
             :app:assembleDebug :app:assembleDebugAndroidTest
@@ -232,33 +245,39 @@ jobs:
         if: always()
         run: command -v ccache >/dev/null && ccache -s || true
       - name: Validate APK packaging and 16 KB ELF page alignment
-        if: github.ref_type != 'tag'
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
         run: python3 -B ../../scripts/ci/check-apk-packaging.py app/build/outputs/apk/debug/app-debug.apk
       - name: Build and validate unsigned ARM64 release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        env:
+          ACCELERATED: ${{ matrix.variant == 'accelerated' }}
+          IMAGEGEN_JOBS: '3'
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --build-cache --max-workers=3 -PenableVulkan=false -PnativeBuildJobs=3 :app:assembleRelease
+          ./gradlew --no-daemon --build-cache --max-workers=3 -PenableVulkan="$ACCELERATED" \
+            -PnativeBuildJobs=3 :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          python3 -B ../../scripts/ci/check-apk-packaging.py "$apk"
+          python3 -B ../../scripts/ci/check-apk-packaging.py "$apk" --variant "${{ matrix.variant }}"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")
           grep -F "package: name='digital.xingxing.rosa' " <<< "$badging"
-          grep -F "versionName='${GITHUB_REF_NAME#v}'" <<< "$badging"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            grep -F "versionName='${GITHUB_REF_NAME#v}'" <<< "$badging"
+          fi
           if grep -q '^application-debuggable' <<< "$badging"; then
             echo "::error::Refusing to release a debuggable build"
             exit 1
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
-          name: unsigned-arm64
+          name: unsigned-arm64-${{ matrix.variant }}
           path: Android-App/MobiInfer-Android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
           overwrite: true
 
   draft-release:
-    name: Sign APK and draft GitHub release
+    name: Sign APKs and draft GitHub release
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [android, host, host-asan-ubsan, python]
     runs-on: ubuntu-24.04
@@ -270,7 +289,7 @@ jobs:
       # Keep source checkout, Gradle, and build caches out of the signing job.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-arm64
+          pattern: unsigned-arm64-*
       - name: Locate Android signing tools
         run: |
           if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
@@ -288,13 +307,15 @@ jobs:
           key=$(mktemp "$RUNNER_TEMP/rosa.XXXXXXXX")
           trap 'rm -f "$key"' EXIT
           printf '%s' "${KEYSTORE_BASE64:?Missing Rosa keystore}" | base64 --decode > "$key"
-          apk="Rosa-${GITHUB_REF_NAME}-arm64-v8a-cpu.apk"
-          apksigner sign --ks "$key" --ks-key-alias rosa --ks-pass env:KEYSTORE_PASSWORD \
-            --v4-signing-enabled false --out "$apk" app-release-unsigned.apk
-          apksigner verify --verbose --print-certs "$apk" | tee certificate.txt
-          grep -Fx "Signer #1 certificate SHA-256 digest: ${CERT_SHA256:?Missing Rosa certificate digest}" certificate.txt
-          sha256sum "$apk" > SHA256SUMS
-      - name: Create draft with the signed APK and checksum
+          for variant in cpu accelerated; do
+            apk="Rosa-${GITHUB_REF_NAME}-arm64-v8a-${variant}.apk"
+            apksigner sign --ks "$key" --ks-key-alias rosa --ks-pass env:KEYSTORE_PASSWORD \
+              --v4-signing-enabled false --out "$apk" "unsigned-arm64-$variant/app-release-unsigned.apk"
+            apksigner verify --verbose --print-certs "$apk" | tee certificate.txt
+            grep -Fx "Signer #1 certificate SHA-256 digest: ${CERT_SHA256:?Missing Rosa certificate digest}" certificate.txt
+          done
+          sha256sum "Rosa-${GITHUB_REF_NAME}-arm64-v8a-"{cpu,accelerated}.apk > SHA256SUMS
+      - name: Create draft with both signed APKs and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -307,5 +328,5 @@ jobs:
             exit 1
           fi
           gh release create "$tag" --repo "$repo" --verify-tag --draft --title "Rosa $tag" \
-            --notes "ARM64 CPU build for Android 7.0 and later. Package: digital.xingxing.rosa. This build omits Hexagon, Vulkan and image generation." \
-            --generate-notes "Rosa-${tag}-arm64-v8a-cpu.apk" SHA256SUMS
+            --notes "Choose one ARM64 APK for Android 7.0 or later. The accelerated build includes CPU, Vulkan GPU, Qualcomm Hexagon NPU and image generation on supported devices. The smaller CPU build omits these accelerators and image generation. Both use digital.xingxing.rosa." \
+            --generate-notes "Rosa-${tag}-arm64-v8a-"{cpu,accelerated}.apk SHA256SUMS
