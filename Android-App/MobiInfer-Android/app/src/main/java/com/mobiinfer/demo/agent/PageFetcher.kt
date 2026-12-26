@@ -11,6 +11,8 @@ import java.nio.charset.IllegalCharsetNameException
 import java.nio.charset.UnsupportedCharsetException
 import java.util.Locale
 
+internal class PageRequestFailed(val status: Int, message: String) : IOException(message)
+
 /** The longest start of a text that still fits a small context window. */
 internal object TextBudget {
 
@@ -71,7 +73,7 @@ internal class PageFetcher(private val http: AgentHttp) {
                 url = checked(next)
                 continue
             }
-            if (reply.status !in 200..299) throw IOException(describeStatus(reply.status))
+            if (reply.status !in 200..299) throw PageRequestFailed(reply.status, describeStatus(reply.status))
             // Turning a large page or a PDF into text is heavy; keep it off the caller's thread.
             return withContext(Dispatchers.Default) { toPage(reply) }
         }

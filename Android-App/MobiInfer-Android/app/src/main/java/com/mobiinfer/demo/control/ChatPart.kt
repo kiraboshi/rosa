@@ -305,6 +305,7 @@ internal class RulesPart(context: Context, audit: ControlAudit) : ControlPart(co
             throw Fault(409, "never_for_good", "${CapabilityText.label(app, cap)} is confirmed every time; it can be set to ask or deny.")
         }
         ConsentStore(prefs).set(cap, choice)
+        if (cap == Capability.DECISIONS && choice == Consent.DENY) AgentRuntimeProvider.peek()?.recovery?.invalidate()
         audit.change("consent", "capability" to cap.name, "consent" to choice.name)
         return mapOf("capability" to cap.name.lowercase(), "consent" to choice.name.lowercase())
     }

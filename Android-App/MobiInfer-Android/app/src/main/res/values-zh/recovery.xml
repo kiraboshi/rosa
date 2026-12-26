@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">聊天恢复建议</string>
+    <string name="recovery_description">工具连续失败后，使用本地模型在聊天中建议下一步。模型繁忙时，可能要等到本次运行结束。</string>
+    <string name="recovery_local">聊天恢复建议 · 本机处理</string>
+    <string name="recovery_paste">改为粘贴文本？</string>
+    <string name="recovery_paste_body">无法获取网页。请在这里粘贴相关文本，方便我继续处理。</string>
+    <string name="recovery_change">换一种方法？</string>
+    <string name="recovery_change_body">此步骤多次失败。请告诉我还可以使用什么，或如何继续。</string>
+    <string name="recovery_open">打开输入框</string>
+    <string name="recovery_why">为什么这样建议？</string>
+    <string name="recovery_dismiss">忽略</string>
+    <string name="recovery_timeout">请求超时。</string>
+    <string name="recovery_network">网络连接失败。</string>
+    <string name="recovery_io">工具无法读写数据。</string>
+    <string name="recovery_explanation">%1$s 对同一目标连续失败 %2$d 次。%3$s\n\n本机模型使用了你的简短请求摘录、工具名称、失败类型和尝试次数。此次检查不包含工具参数和结果。\n\n打开输入框会保留草稿，只有你可以发送。</string>
+    <string name="recovery_mute">关闭聊天恢复建议</string>
+</resources>

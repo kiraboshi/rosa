@@ -1,5 +1,8 @@
 package com.mobiinfer.demo.agent
 
+import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.Classifier
+import com.mobiinfer.demo.agent.decision.Verdict
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -173,6 +176,10 @@ class AgentRuntimeTest {
         runtime.abort()
 
         val snapshot = runtime.finished()
+        runBlocking {
+            withTimeout(5_000) { while (runtime.recentEvents().lastOrNull() !is AppEvent.RunFinished) delay(5) }
+        }
+        assertEquals(AppEvent.Outcome.CANCELLED, (runtime.recentEvents().last() as AppEvent.RunFinished).outcome)
         assertTrue(snapshot.finished)
         val call = snapshot.items.first { it is RunItem.ToolCall } as RunItem.ToolCall
         assertEquals(ToolCallState.FINISHED, call.state)
@@ -525,6 +532,11 @@ class AgentRuntimeTest {
         assertEquals(1, events.count { it is AppEvent.ReplyFinished })
         assertEquals("", (events[5] as AppEvent.RunFinished).text)
         assertTrue(events.none { it.byDecision })
+        assertEquals(1, events.map { requireNotNull(it.trace).runId }.distinct().size)
+        assertEquals(listOf(0, 1, 1, 1, 2, 2), events.map { it.trace?.turn })
+        assertEquals(called.trace?.callId, finished.trace?.callId)
+        assertTrue(requireNotNull(finished.durationMs) >= 0)
+        assertEquals(AppEvent.Outcome.COMPLETED, (events.last() as AppEvent.RunFinished).outcome)
         // The same ones are kept for a rule being written against them.
         assertEquals(events, runtime.recentEvents())
     }
@@ -547,6 +559,48 @@ class AgentRuntimeTest {
         val ended = other.eventsOf { other.start(emptyList(), userMessage("go"), "conv-3") }
         assertEquals(listOf("run_started", "prompt", "run_finished"), ended.map { it.kind })
         assertEquals("boom in the engine", (ended.last() as AppEvent.RunFinished).text)
+        assertEquals(AppEvent.Outcome.FAILED, (ended.last() as AppEvent.RunFinished).outcome)
+    }
+
+    @Test
+    fun recoveryFollowsTheFailedCallWithoutStartingAnotherTurn() {
+        val fetch = AgentTool("fetch_url", "Fetch", "Fetch a page", NO_ARGS) {
+            throw java.net.SocketTimeoutException("Timeout")
+        }
+        val llm = Scripted { index ->
+            if (index > 2) answer("I could not reach that page.") else AgentMessage.Assistant(
+                listOf(ContentBlock.ToolCall("fetch-$index", "fetch_url", """{"url":"https://example.org"}""")),
+                stopReason = StopReason.TOOL_USE,
+            )
+        }
+        scope = CoroutineScope(Job() + Dispatchers.Default)
+        val runtime = AgentRuntime(llm, scope, { listOf(fetch) }, { "be brief" })
+        val recovery = ChatRecovery(scope, Classifier { _, _ ->
+            assertFalse(runtime.isRunning)
+            Verdict.Decided("request_text", 0.95, "The source text is missing.")
+        }, { true }, { false })
+        runtime.recovery = recovery
+        val events = runtime.eventsOf { runtime.start(emptyList(), userMessage("Summarize this page"), "chat") }
+        val suggestion = runBlocking { withTimeout(5_000) { recovery.suggestion.first { it != null }!! } }
+        assertEquals(events.first().trace?.runId, suggestion.runId)
+        assertEquals("fetch-2", suggestion.callId)
+        assertTrue(recovery.consume(suggestion))
+        assertEquals(3, llm.requests.size)
+        assertEquals(1, events.count { it is AppEvent.PromptReceived })
+    }
+
+    @Test
+    fun failedToolEventsKeepTypedCauseAcrossRetriesAndRuns() {
+        val boom = AgentTool("boom", "Boom", "Fails", NO_ARGS) { throw java.net.SocketTimeoutException("slow") }
+        val llm = Scripted { index -> if (index == 4 || index >= 6) answer("done") else lookingAt("boom") }
+        scope = CoroutineScope(Job() + Dispatchers.Default)
+        val runtime = AgentRuntime(llm, scope, { listOf(boom) }, { "be brief" })
+        val first = runtime.eventsOf { runtime.start(emptyList(), userMessage("go"), "chat") }
+        val second = runtime.eventsOf { runtime.start(emptyList(), userMessage("again"), "chat") }
+        val attempts = (first + second).filterIsInstance<AppEvent.ToolFinished>()
+        assertEquals(listOf(1, 2, 3, 1), attempts.map { it.consecutiveFailures })
+        assertTrue(attempts.all { it.failure == AppEvent.Failure.TIMEOUT })
+        assertFalse(first.first().trace?.runId == second.first().trace?.runId)
     }
 
     @Test

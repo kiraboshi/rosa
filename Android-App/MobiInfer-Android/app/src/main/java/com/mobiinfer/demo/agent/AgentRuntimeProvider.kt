@@ -36,6 +36,7 @@ import com.mobiinfer.demo.agent.device.ShizukuShell
 import com.mobiinfer.demo.agent.device.ToolOffer
 import com.mobiinfer.demo.agent.device.Workspace
 import com.mobiinfer.demo.agent.decision.DecisionEngine
+import com.mobiinfer.demo.agent.decision.ChatRecovery
 import com.mobiinfer.demo.agent.decision.DecisionGate
 import com.mobiinfer.demo.agent.decision.DecisionLedger
 import com.mobiinfer.demo.agent.decision.DecisionSettings
@@ -687,6 +688,12 @@ object AgentRuntimeProvider {
                 )
             },
             fallback = sharedLocal,
+        )
+        runtime.recovery = ChatRecovery(
+            scope = scope,
+            local = dedicatedLocal,
+            enabled = { prefs.getBoolean(ChatRecovery.KEY, false) && gate.decision(Capability.DECISIONS) != Consent.DENY },
+            concurrent = { orchestrator.canRunConcurrentlyWithPrimary(com.mobiinfer.demo.ModelRole.DECISION) },
         )
         decisions = DecisionEngine(
             events = runtime.events,

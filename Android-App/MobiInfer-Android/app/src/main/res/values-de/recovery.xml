@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Chat-Hilfe</string>
+    <string name="recovery_description">Wenn ein Werkzeug wiederholt fehlschlägt, schlägt ein lokales Modell einen nächsten Schritt vor. Bei Auslastung kann der Vorschlag erst am Ende erscheinen.</string>
+    <string name="recovery_local">Chat-Hilfe · Auf diesem Gerät</string>
+    <string name="recovery_paste">Text einfügen?</string>
+    <string name="recovery_paste_body">Die Seite konnte nicht geladen werden. Füge den relevanten Text hier ein.</string>
+    <string name="recovery_change">Anderen Weg versuchen?</string>
+    <string name="recovery_change_body">Dieser Schritt ist mehrfach fehlgeschlagen. Sag mir, wie ich stattdessen vorgehen soll.</string>
+    <string name="recovery_open">Eingabefeld öffnen</string>
+    <string name="recovery_why">Warum dieser Vorschlag?</string>
+    <string name="recovery_dismiss">Ausblenden</string>
+    <string name="recovery_timeout">Die Zeit ist abgelaufen.</string>
+    <string name="recovery_network">Die Netzwerkverbindung ist fehlgeschlagen.</string>
+    <string name="recovery_io">Das Werkzeug konnte Daten nicht lesen oder schreiben.</string>
+    <string name="recovery_explanation">%1$s ist bei demselben Ziel %2$d Mal in Folge fehlgeschlagen. %3$s\n\nEin Modell auf diesem Gerät hat einen kurzen Auszug deiner Anfrage, den Werkzeugnamen, die Fehlerart und die Anzahl der Versuche verwendet. Argumente und Ergebnisse wurden dabei ausgelassen.\n\nDein Entwurf bleibt erhalten. Nur du kannst ihn senden.</string>
+    <string name="recovery_mute">Chat-Hilfe deaktivieren</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Chat recovery</string>
+    <string name="recovery_description">After repeated tool failures, use a local model to suggest a next step in chat. If the model is busy, suggestions may wait until the run ends.</string>
+    <string name="recovery_local">Chat recovery · On this phone</string>
+    <string name="recovery_paste">Paste the text instead?</string>
+    <string name="recovery_paste_body">I couldn’t retrieve the page. Paste the relevant text here so I can work with it.</string>
+    <string name="recovery_change">Try a different approach?</string>
+    <string name="recovery_change_body">This step failed repeatedly. Tell me what else I can use or how you’d like to continue.</string>
+    <string name="recovery_open">Open composer</string>
+    <string name="recovery_why">Why this?</string>
+    <string name="recovery_dismiss">Dismiss</string>
+    <string name="recovery_timeout">The request timed out.</string>
+    <string name="recovery_network">The network connection failed.</string>
+    <string name="recovery_io">The tool could not read or write data.</string>
+    <string name="recovery_explanation">%1$s failed %2$d times in a row on the same target. %3$s\n\nA model on this phone used a short excerpt of your request, the tool name, the failure type and the retry count. Tool arguments and results were excluded from this check.\n\nOpening the composer keeps your draft. Only you can send it.</string>
+    <string name="recovery_mute">Turn off chat recovery</string>
+</resources>

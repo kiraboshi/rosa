@@ -62,6 +62,8 @@ import com.mobiinfer.demo.agent.AgentRunRenderer
 import com.mobiinfer.demo.agent.AgentChatHost
 import com.mobiinfer.demo.agent.AgentRuntimeProvider
 import com.mobiinfer.demo.agent.AgentTranscript
+import com.mobiinfer.demo.agent.AppEvent
+import com.mobiinfer.demo.agent.decision.ChatRecovery
 import com.mobiinfer.demo.agent.ChatTranscript
 import com.mobiinfer.demo.agent.RunSnapshot
 import com.mobiinfer.demo.agent.SlashCommand
@@ -1103,6 +1105,10 @@ class MainActivity : AppCompatActivity() {
         // with it: its result would otherwise land in the new conversation.
         // An agent run of the conversation being opened again is the exception:
         // a rebuilt screen finds it going and picks it up below.
+        if (currentConversationId != null && currentConversationId != id) {
+            AgentRuntimeProvider.peek()?.recovery?.invalidate()
+        }
+        chatAdapter.showRecovery(null, null)
         cancelBottomSettleAnchor()
         cancelActiveGeneration(keepAgentRunFor = id)
         cancelActiveImagePrefill()
@@ -1206,6 +1212,7 @@ class MainActivity : AppCompatActivity() {
             // hands the finished conversation over, so there is nothing to replay.
             val run = runAwaitingScreen(id)
             if (run != null) renderAgentRun(run)
+            renderRecovery()
 
             pendingRestore = restoreContext && loaded.isNotEmpty() && run == null
             // Showing the assistant's thread: its bubble leaves runs here to
@@ -4073,12 +4080,14 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             is ComposerSendAction.SendImageGeneration -> {
+                AgentRuntimeProvider.peek()?.recovery?.invalidate()
                 clearStagedImage()
                 beginImageGeneration(action.prompt)
                 return
             }
             is ComposerSendAction.SendStagedImage -> {
                 val consumed = imageAttachmentCoordinator.consumeForSend() ?: return
+                AgentRuntimeProvider.peek()?.recovery?.invalidate()
                 val effectiveDoc = currentDoc?.refitToContext(
                     LlamaEngine.getContextSize(applicationContext),
                     LlamaEngine.getMaxContextSize(applicationContext)
@@ -4100,6 +4109,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             is ComposerSendAction.SendTextOrDocument -> {
+                AgentRuntimeProvider.peek()?.recovery?.invalidate()
                 val effectiveDoc = currentDoc?.refitToContext(
                     LlamaEngine.getContextSize(applicationContext),
                     LlamaEngine.getMaxContextSize(applicationContext)
@@ -4859,8 +4869,57 @@ class MainActivity : AppCompatActivity() {
 
     /** Draws the agent's run into the chat list for as long as this screen lives. */
     private fun startAgentRendering() {
+        chatAdapter.onRecovery = ::onRecovery
         lifecycleScope.launch {
             AgentRuntimeProvider.get(applicationContext).snapshot.collect { snapshot -> renderAgentRun(snapshot) }
+        }
+        lifecycleScope.launch {
+            AgentRuntimeProvider.get(applicationContext).recovery?.suggestion?.collect { renderRecovery() }
+        }
+    }
+
+    private var recoveryDialog: AlertDialog? = null
+
+    private fun renderRecovery() {
+        val hint = AgentRuntimeProvider.peek()?.recovery?.suggestion?.value
+            ?.takeIf { !isLoadingConversation && it.conversation == currentConversationId }
+        if (hint == null) recoveryDialog?.dismiss()
+        val row = hint?.let {
+            messages.lastOrNull { m -> m is ChatMessage.ToolCall && m.callId == it.callId && m.isError }
+        }
+        chatAdapter.showRecovery(row?.id, hint)
+    }
+
+    private fun onRecovery(hint: ChatRecovery.Suggestion, click: ChatAdapter.RecoveryClick) {
+        val recovery = AgentRuntimeProvider.peek()?.recovery ?: return
+        if (isLoadingConversation || currentConversationId != hint.conversation || recovery.suggestion.value !== hint) return
+        when (click) {
+            ChatAdapter.RecoveryClick.DISMISS -> recovery.consume(hint)
+            ChatAdapter.RecoveryClick.OPEN -> {
+                if (!etInput.isEnabled || !recovery.consume(hint)) return
+                // Preserve any draft. Opening the composer never reads the clipboard or sends a turn.
+                etInput.requestFocus()
+                WindowCompat.getInsetsController(window, etInput).show(WindowInsetsCompat.Type.ime())
+            }
+            ChatAdapter.RecoveryClick.WHY -> {
+                val cause = when (hint.failure) {
+                    AppEvent.Failure.TIMEOUT -> R.string.recovery_timeout
+                    AppEvent.Failure.NETWORK -> R.string.recovery_network
+                    else -> R.string.recovery_io
+                }
+                recoveryDialog?.dismiss()
+                recoveryDialog = AlertDialog.Builder(this)
+                    .setTitle(R.string.recovery_why)
+                    .setMessage(getString(R.string.recovery_explanation, hint.tool, hint.attempts, getString(cause)))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .setNeutralButton(R.string.recovery_mute) { _, _ ->
+                        if (recovery.consume(hint)) {
+                            ModelPrefsStore.prefs(applicationContext).edit().putBoolean(ChatRecovery.KEY, false).apply()
+                        }
+                    }
+                    .setOnDismissListener { recoveryDialog = null }
+                    .show()
+            }
         }
     }
 
@@ -4885,6 +4944,7 @@ class MainActivity : AppCompatActivity() {
             nextId = { messageIdCounter++ },
         )
         if (change.structureChanged) {
+            renderRecovery()
             CriticalLog.log("agent", "run drawn from ${change.start} (listed=${change.listed}): ${messages.size} messages after")
             chatAdapter.submitList(messages.toList()) { if (autoFollowStreaming) scrollToBottom() }
         } else {
@@ -5720,6 +5780,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        recoveryDialog?.dismiss()
         cancelBottomSettleAnchor()
         cancelActiveImagePrefill()
         clearStagedImage()
