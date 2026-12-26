@@ -1,6 +1,5 @@
 package com.mobiinfer.demo.agent.decision
 
-import com.mobiinfer.demo.agent.AgentJson
 import com.mobiinfer.demo.agent.AppEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -78,12 +77,13 @@ internal class ChatRecovery(
     private fun classify() {
         val event = candidate ?: return
         val prompt = goal ?: return
+        val rule = RECOVERY_RULE
         if (judging != null) return
         judging = scope.launch {
             if (!enabled()) return@launch
             val verdict = try {
                 withTimeoutOrNull(DecisionEngine.CLASSIFY_TIMEOUT_MS) {
-                    local.judge(RULE, listOf(input(event, prompt)))
+                    local.judge(rule, listOf(AppEvent.PromptReceived("Task description: $prompt", null, false)))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -91,12 +91,8 @@ internal class ChatRecovery(
                 // A suggestion is optional, including when the local model was unloaded.
                 null
             } as? Verdict.Decided ?: return@launch
-            if (!verdict.isSureEnough(RULE.confidence)) return@launch
-            val action = when (verdict.label) {
-                "request_text" -> if (event.tool == "fetch_url") Action.PASTE_TEXT else return@launch
-                "change_approach" -> Action.CHANGE_APPROACH
-                else -> return@launch
-            }
+            if (verdict.label !in ACTIONABLE_INTENTS || !verdict.isSureEnough(rule.confidence)) return@launch
+            val action = if (event.tool == "fetch_url") Action.PASTE_TEXT else Action.CHANGE_APPROACH
             synchronized(this@ChatRecovery) {
                 if (candidate !== event || !enabled()) return@synchronized
                 shown.value = Suggestion(
@@ -107,23 +103,6 @@ internal class ChatRecovery(
                 )
             }
         }
-    }
-
-    /** Never forward the tool's raw result, arguments, identifiers or conversation. */
-    private fun input(event: AppEvent.ToolFinished, goal: String): AppEvent.ToolFinished {
-        val text = AgentJson.write(
-            mapOf(
-                "event" to "tool_failure_repeated",
-                "goal" to goal,
-                "failure" to event.failure?.name?.lowercase(),
-                "consecutiveFailures" to event.consecutiveFailures,
-                "sameTarget" to true,
-            )
-        )
-        return AppEvent.ToolFinished(
-            event.tool, false, text, null, false,
-            failure = event.failure, consecutiveFailures = event.consecutiveFailures,
-        )
     }
 
     @Synchronized
@@ -147,18 +126,28 @@ internal class ChatRecovery(
         private const val MAX_GOAL = 320
         private val URL = Regex("""(?i)(?:https?://|www\.)\S+""")
         private val RECOVERABLE = setOf(AppEvent.Failure.TIMEOUT, AppEvent.Failure.NETWORK, AppEvent.Failure.IO)
-        private val RULE = DecisionStore.Rule(
+        // Small local models can name the information-seeking intent directly
+        // instead of grouping it with the other tasks under change_approach.
+        private val ACTIONABLE_INTENTS = listOf("change_approach", "find_information")
+        // The model decides whether help is welcome. The failed tool determines
+        // which concrete next step Rosa can offer.
+        private val RECOVERY_RULE = DecisionStore.Rule(
             name = "chat-recovery",
-            description = "Suggest one helpful next step after repeated failures on the same target.",
-            on = listOf(AppEvent.KIND_TOOL_FINISHED),
+            description = "Would the user benefit from choosing an alternative way to complete their task?",
+            on = listOf(AppEvent.KIND_PROMPT),
             filter = null,
-            labels = listOf("request_text", "change_approach", "none"),
+            labels = ACTIONABLE_INTENTS + "none",
             confidence = 0.8,
             classifier = DecisionStore.LOCAL,
             actions = emptyMap(),
-            guidance = "Choose request_text only if fetch_url failed and the user could paste the missing article or page. " +
-                "Choose change_approach if asking for a different method would help. " +
-                "Choose none for expected retries, access restrictions, unrelated failures or uncertainty.",
+            guidance = """
+                change_approach: wants help completing a task, getting information or choosing an alternative.
+                none: checks status, monitors, retries, wants silence or unclear.
+                Keep trying in the background -> {"label":"none","confidence":0.98}
+                Find a hotel or show other options -> {"label":"change_approach","confidence":0.95}
+                Just test the connection -> {"label":"none","confidence":0.95}
+                Calculate the total from this spreadsheet -> {"label":"change_approach","confidence":0.99}
+            """.trimIndent(),
         )
     }
 }

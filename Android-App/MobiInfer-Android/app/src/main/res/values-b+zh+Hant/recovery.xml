@@ -13,6 +13,6 @@
     <string name="recovery_timeout">要求逾時。</string>
     <string name="recovery_network">網路連線失敗。</string>
     <string name="recovery_io">工具無法讀寫資料。</string>
-    <string name="recovery_explanation">%1$s 對同一目標連續失敗 %2$d 次。%3$s\n\n本機模型使用了你的簡短要求摘錄、工具名稱、失敗類型和嘗試次數。這次檢查不包含工具參數和結果。\n\n開啟輸入框會保留草稿，只有你能傳送。</string>
+    <string name="recovery_explanation">%1$s 對同一目標連續失敗 %2$d 次。%3$s\n\nRosa 檢查了工具與失敗情況。本機模型只讀取了你要求中的一小段內容，以判斷是否需要提供建議。\n\n開啟輸入框會保留草稿，只有你能傳送。</string>
     <string name="recovery_mute">關閉聊天復原建議</string>
 </resources>

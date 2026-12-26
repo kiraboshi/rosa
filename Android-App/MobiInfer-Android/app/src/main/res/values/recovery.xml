@@ -13,6 +13,6 @@
     <string name="recovery_timeout">The request timed out.</string>
     <string name="recovery_network">The network connection failed.</string>
     <string name="recovery_io">The tool could not read or write data.</string>
-    <string name="recovery_explanation">%1$s failed %2$d times in a row on the same target. %3$s\n\nA model on this phone used a short excerpt of your request, the tool name, the failure type and the retry count. Tool arguments and results were excluded from this check.\n\nOpening the composer keeps your draft. Only you can send it.</string>
+    <string name="recovery_explanation">%1$s failed %2$d times in a row on the same target. %3$s\n\nRosa checked the tool and its failures. A model on this phone read only a short excerpt of your request to decide whether to suggest a next step.\n\nOpening the composer keeps your draft. Only you can send it.</string>
     <string name="recovery_mute">Turn off chat recovery</string>
 </resources>

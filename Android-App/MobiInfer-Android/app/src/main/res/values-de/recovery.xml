@@ -13,6 +13,6 @@
     <string name="recovery_timeout">Die Zeit ist abgelaufen.</string>
     <string name="recovery_network">Die Netzwerkverbindung ist fehlgeschlagen.</string>
     <string name="recovery_io">Das Werkzeug konnte Daten nicht lesen oder schreiben.</string>
-    <string name="recovery_explanation">%1$s ist bei demselben Ziel %2$d Mal in Folge fehlgeschlagen. %3$s\n\nEin Modell auf diesem Gerät hat einen kurzen Auszug deiner Anfrage, den Werkzeugnamen, die Fehlerart und die Anzahl der Versuche verwendet. Argumente und Ergebnisse wurden dabei ausgelassen.\n\nDein Entwurf bleibt erhalten. Nur du kannst ihn senden.</string>
+    <string name="recovery_explanation">%1$s ist bei demselben Ziel %2$d Mal in Folge fehlgeschlagen. %3$s\n\nRosa hat das Werkzeug und die Fehler geprüft. Ein Modell auf diesem Gerät hat nur einen kurzen Auszug deiner Anfrage gelesen, um zu entscheiden, ob ein Vorschlag helfen könnte.\n\nDein Entwurf bleibt erhalten. Nur du kannst ihn senden.</string>
     <string name="recovery_mute">Chat-Hilfe deaktivieren</string>
 </resources>

@@ -577,7 +577,7 @@ class AgentRuntimeTest {
         val runtime = AgentRuntime(llm, scope, { listOf(fetch) }, { "be brief" })
         val recovery = ChatRecovery(scope, Classifier { _, _ ->
             assertFalse(runtime.isRunning)
-            Verdict.Decided("request_text", 0.95, "The source text is missing.")
+            Verdict.Decided("change_approach", 0.95, "The source text is missing.")
         }, { true }, { false })
         runtime.recovery = recovery
         val events = runtime.eventsOf { runtime.start(emptyList(), userMessage("Summarize this page"), "chat") }

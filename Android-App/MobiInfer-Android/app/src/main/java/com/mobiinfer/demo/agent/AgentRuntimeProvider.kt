@@ -798,6 +798,14 @@ object AgentRuntimeProvider {
         orchestrator: com.mobiinfer.demo.ModelOrchestrator,
     ): Boolean {
         val model = installedDecisionModel(app) ?: return false
+        // A cold load can cost over a gigabyte. Leave Android's low-memory
+        // reserve intact and let the classifier fall back to the shared model.
+        if (orchestrator.residentSlot(com.mobiinfer.demo.ModelRole.DECISION)?.model?.id != model.id) {
+            val am = app.getSystemService(android.app.ActivityManager::class.java) ?: return false
+            val memory = android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+            val bytes = com.mobiinfer.demo.ModelCatalog.estimatedFootprintMb(model) * 1_000_000L
+            if (memory.lowMemory || memory.availMem - memory.threshold < bytes) return false
+        }
         val path = LlamaEngine.modelPath(app, model)
         return orchestrator.ensureResident(
             role = com.mobiinfer.demo.ModelRole.DECISION,

@@ -21,7 +21,7 @@ class ChatRecoveryTest {
     private var enabled = true
     private var concurrent = true
     private val inputs = mutableListOf<String>()
-    private var reply: suspend () -> Verdict = { Verdict.Decided("request_text", 0.91, "unused") }
+    private var reply: suspend () -> Verdict = { Verdict.Decided("change_approach", 0.91, "unused") }
     private val recovery = ChatRecovery(
         scope,
         Classifier { rule, events ->
@@ -76,8 +76,10 @@ class ChatRecoveryTest {
         assertEquals(ChatRecovery.Action.PASTE_TEXT, hint.action)
         val input = inputs.single()
         assertTrue(input.contains("Summarize"))
-        assertTrue(input.contains("tool_failure_repeated"))
-        assertTrue(input.contains("timeout"))
+        // Error details select the rule locally. The model only classifies the request.
+        assertFalse(input.contains("timeout"))
+        assertFalse(input.contains("fetch_url"))
+        assertEquals(AppEvent.Failure.TIMEOUT, hint.failure)
         for (excluded in listOf("secret", "private.test", "sensitive message", "call-6", hint.runId)) {
             assertFalse(input, input.contains(excluded))
         }
@@ -125,7 +127,7 @@ class ChatRecoveryTest {
             val wait = CompletableDeferred<Unit>()
             reply = {
                 withContext(NonCancellable) { wait.await() }
-                Verdict.Decided("request_text", 1.0, "late")
+                Verdict.Decided("change_approach", 1.0, "late")
             }
             start()
             repeat(2) { attempt() }
@@ -144,7 +146,8 @@ class ChatRecoveryTest {
     }
 
     @Test fun onlyKnownConfidentLabelsCanSuggest() {
-        for (verdict in listOf(Verdict.None("busy"), Verdict.Decided("request_text", 0.79, ""),
+        for (verdict in listOf(Verdict.None("busy"), Verdict.Decided("change_approach", 0.79, ""),
+            Verdict.Decided("find_information", 0.79, ""),
             Verdict.Decided("none", 1.0, ""), Verdict.Decided("send", 1.0, ""))) {
             start()
             reply = { verdict }
@@ -157,5 +160,15 @@ class ChatRecoveryTest {
         assertEquals(ChatRecovery.Action.CHANGE_APPROACH, recovery.suggestion.value?.action)
         attempt(tool = "read_file", failure = null)
         assertNull(recovery.suggestion.value)
+    }
+
+    @Test fun informationRequestsUseTheFailedToolToSelectTheSuggestion() {
+        reply = { Verdict.Decided("find_information", 0.95, "") }
+        start()
+        repeat(2) { attempt(tool = "web_search") }
+        assertEquals(ChatRecovery.Action.CHANGE_APPROACH, recovery.suggestion.value?.action)
+        start()
+        repeat(2) { attempt() }
+        assertEquals(ChatRecovery.Action.PASTE_TEXT, recovery.suggestion.value?.action)
     }
 }
