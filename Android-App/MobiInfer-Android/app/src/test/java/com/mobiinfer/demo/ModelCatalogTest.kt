@@ -92,6 +92,13 @@ class ModelCatalogTest {
         assertTrue(ModelRole.GENERAL in dory.roles)
         assertTrue(ModelRole.DECISION in dory.roles)
         assertEquals(3100, dory.estimatedRamMb)
+        assertEquals(BackendPreference.GPU_VULKAN, dory.preferredBackend)
+        val vulkan = DeviceTierProfile(RuntimeBackend.GPU_VULKAN)
+        val cpu = DeviceTierProfile(RuntimeBackend.CPU)
+        for (role in dory.roles) {
+            assertEquals(RuntimeBackend.CPU, ModelCatalog.resolveExecutionBackend(dory, role, cpu))
+            assertEquals(RuntimeBackend.GPU_VULKAN, ModelCatalog.resolveExecutionBackend(dory, role, vulkan))
+        }
     }
 
     @Test

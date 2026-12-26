@@ -190,9 +190,8 @@ object ModelCatalog {
      *
      * - Tier 1 [ModelRole.DECISION] models pinned to [BackendPreference.CPU_KLEIDIAI] stay on
      *   [RuntimeBackend.CPU] so they execute truly concurrently with an HTP MoE general model.
-     * - Dual-role compact models (like Dory 2.0 4B) serving [ModelRole.DECISION] run on CPU
-     *   when co-resident with an HTP general model on <16 GB or low-VMEM devices, and may use
-     *   Vulkan GPU or arbited HTP when headroom permits.
+     * - Dory 2.0 uses Vulkan on GPU profiles, including its rectangular recurrent layers.
+     *   The decision slot stays on CPU when a Hexagon model owns the primary slot.
      */
     fun resolveExecutionBackend(
         model: ModelInfo,

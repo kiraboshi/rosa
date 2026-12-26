@@ -528,7 +528,9 @@ std::pair<ggml_tensor *, ggml_tensor *> llm_build_delta_net_base::build_delta_ne
 
     // K=1: output carries the final state only. state s is 4D [S_k, S_v, H_v, n_seqs].
     ggml_tensor * result = ggml_gated_delta_net(ctx0, q, k, v, g, b, s, /*K=*/1);
-    if (n_tokens == 1) {
+    // Dory expands each input token into multiple Householder steps. The scheduler
+    // probes by input tokens per sequence, not the expanded GDN time dimension.
+    if (ubatch.n_seq_tokens == 1) {
         cb(result, LLAMA_TENSOR_NAME_FGDN_AR, il);
     } else {
         cb(result, LLAMA_TENSOR_NAME_FGDN_CH, il);

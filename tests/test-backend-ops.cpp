@@ -9319,6 +9319,15 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
 
     test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 32, 128, 1, 1));
+    // Dory loop projections exercise signed Q8_0 unpacking in both Vulkan kernels.
+    for (int n : {1, 28}) {
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q8_0, GGML_TYPE_F32, 3072, n, 256, {1, 1}, {1, 1}));
+    }
+
+    // Dory uses three Householder steps per token and a 64 x 32 recurrent state.
+    test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 96, 64, 3, 1, 1, false, false, 1, 32));
+    test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 8, 64, 90, 2, 1, false, true, 4, 32));
+
     // Rectangular states in both directions, including a multi-snapshot vector gate.
     test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 4, 64, 4, 1, 1, false, false, 1, 32));
     test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 4, 32, 4, 1, 1, false, true, 4, 64));

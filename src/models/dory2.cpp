@@ -231,6 +231,7 @@ llama_model_dory2::graph::graph(const llama_model_dory2 & model, const llm_graph
     cb(cur, "result_norm", -1);
     res->t_logits = build_lora_mm(model.output, cur);
     cb(res->t_logits, "result_output", -1);
+    ggml_build_forward_expand(gf, res->t_logits);
 }
 
 ggml_tensor * llama_model_dory2::graph::build_layer(
