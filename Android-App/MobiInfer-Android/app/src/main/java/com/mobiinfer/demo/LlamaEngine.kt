@@ -1883,7 +1883,7 @@ class LlamaEngine private constructor(
     internal suspend fun runNeuronLab(session: Long, prompt: String, edits: IntArray): Any {
         check(isReady) { "busy" }
         return withContext(llamaDispatcher) {
-            check(nativeLoaded && !_nativeCallTimedOut && isReady && !loadedModelIsMoe &&
+            check(nativeLoaded && !_nativeCallTimedOut && isReady &&
                 session != 0L && NeuronProbe.session() == session) { "unavailable" }
             NeuronProbe.nativeLab(session, prompt.toByteArray(Charsets.UTF_8), edits)
         }

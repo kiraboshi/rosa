@@ -36,7 +36,7 @@
     <string name="lab_working">本地运行中…</string>
     <string name="lab_long">请将提示词缩短至 64 个词元以内（含特殊词元）。</string>
     <string name="lab_busy">请等待本地推理结束后重试。</string>
-    <string name="lab_unavailable">请使用权重常驻内存的本地模型。流式加载专家的模型仅支持实时采集。</string>
+    <string name="lab_unavailable">请加载支持神经元实验室的本地模型。</string>
     <string name="lab_route">所选路由槽的专家发生变化。请尝试仅修改一层。</string>
     <string name="lab_failed">实验失败。请减少修改项或切换模型。</string>
     <string name="lab_original">原始输出 · 最多贪心生成 8 个词元</string>

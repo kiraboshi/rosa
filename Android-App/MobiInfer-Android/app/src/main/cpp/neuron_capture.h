@@ -146,6 +146,6 @@ private:
 
 // Bind only the main context, never a speculative draft or vision encoder.
 void attach_neuron_capture(llama_context * ctx);
-llama_model * neuron_lab_model();
+void with_neuron_lab(std::function<void(llama_context *)> run);
 
 } // namespace mobiinfer

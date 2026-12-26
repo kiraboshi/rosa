@@ -36,7 +36,7 @@
     <string name="lab_working">Running locally…</string>
     <string name="lab_long">Shorten the prompt to 64 tokens including special tokens.</string>
     <string name="lab_busy">Wait for local inference to finish, then retry.</string>
-    <string name="lab_unavailable">Use a local model with resident weights. Streamed expert models only support live capture.</string>
+    <string name="lab_unavailable">Load a supported local model to run the lab.</string>
     <string name="lab_route">A selected slot changed experts. Try a single layer.</string>
     <string name="lab_failed">Could not run this experiment. Try fewer changes or another model.</string>
     <string name="lab_original">Original · up to 8 greedy tokens</string>

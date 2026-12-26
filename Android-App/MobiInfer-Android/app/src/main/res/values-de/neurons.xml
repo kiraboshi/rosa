@@ -36,7 +36,7 @@
     <string name="lab_working">Lokale Berechnung…</string>
     <string name="lab_long">Kürze die Eingabe auf 64 Token einschließlich Sondertoken.</string>
     <string name="lab_busy">Warte auf das Ende der lokalen Inferenz und versuche es erneut.</string>
-    <string name="lab_unavailable">Lade ein lokales Modell mit residenten Gewichten. Modelle mit nachgeladenen Experten unterstützen nur die Live-Erfassung.</string>
+    <string name="lab_unavailable">Lade ein unterstütztes lokales Modell für das Labor.</string>
     <string name="lab_route">Ein Slot hat den Experten gewechselt. Versuche es mit nur einer Schicht.</string>
     <string name="lab_failed">Experiment fehlgeschlagen. Versuche weniger Änderungen oder ein anderes Modell.</string>
     <string name="lab_original">Original · bis zu 8 Greedy-Token</string>

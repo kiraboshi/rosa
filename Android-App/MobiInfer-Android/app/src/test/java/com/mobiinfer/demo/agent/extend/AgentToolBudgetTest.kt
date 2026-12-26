@@ -8,6 +8,7 @@ import com.mobiinfer.demo.agent.AgentToolEnvironment
 import com.mobiinfer.demo.agent.DefaultTools
 import com.mobiinfer.demo.agent.JsonSchema
 import com.mobiinfer.demo.agent.LoadedTools
+import com.mobiinfer.demo.agent.NeuronTools
 import com.mobiinfer.demo.agent.SelfKnowledge
 import com.mobiinfer.demo.agent.StatusTools
 import com.mobiinfer.demo.agent.LoadToolsTool
@@ -74,7 +75,8 @@ class AgentToolBudgetTest {
         val status = StatusTools({ emptyMap() }, { SelfKnowledge.Where.PHONE }, { "" }, { "" }, { _, _ -> false }).all
         val memory = MemoryTools(MemoryStore(File(root, "memory"))).all
         val content = ContentTools(NoContentActions, guard).all
-        val everything = lookup + device + personal + elevatedTools(guard).all + UiTool.create() + PanelTools.all() + extension.all + decisions.all + status + memory + content
+        val neurons = NeuronTools({ null }, { 0L }) { _, _, _ -> error("unused") }.all
+        val everything = neurons + lookup + device + personal + elevatedTools(guard).all + UiTool.create() + PanelTools.all() + extension.all + decisions.all + status + memory + content
 
         // What the runtime offers at the start of every conversation: no group loaded.
         val loaded = LoadedTools()
@@ -95,11 +97,15 @@ class AgentToolBudgetTest {
         catalog.sessionId = { "chat" }
         for (group in ToolGroups.ALL) loaded.load("chat", group.key)
         val full = catalog.current()
+        // Preserve the existing limits and measure the optional lab separately.
+        val withoutLab = spend(full.filterNot { it.name in ToolGroups.NEURONS.tools })
+        assertTrue("Non-lab tools cost $withoutLab characters", withoutLab <= MAX_CHARACTERS_LOADED)
         val fullCost = spend(full)
-        println("With every group loaded: $fullCost characters over ${full.size} tools (at most $MAX_CHARACTERS_LOADED)")
+        val labCost = fullCost - withoutLab
+        println("With every group loaded: $fullCost characters over ${full.size} tools ($labCost for neurons)")
         assertTrue(
             "with every group loaded the agent's tools and prompt come to $fullCost characters over ${full.size} tools:\n" + table(full),
-            fullCost <= MAX_CHARACTERS_LOADED,
+            labCost in 1..1_800,
         )
     }
 

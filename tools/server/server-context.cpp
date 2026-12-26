@@ -3575,6 +3575,22 @@ private:
                     res->id = task.id;
                     queue_results.send(std::move(res));
                 } break;
+            case SERVER_TASK_TYPE_IDLE_CALLBACK:
+                {
+                    // Fail fast when an unrelated request is using a slot.
+                    auto res = std::make_unique<server_task_result_idle_callback>();
+                    res->id = task.id;
+                    res->index = task.index;
+                    if (ctx_tgt && are_all_slots_idle() && task.idle_callback) {
+                        try {
+                            task.idle_callback(ctx_tgt);
+                            res->ran = true;
+                        } catch (...) {
+                            res->error = std::current_exception();
+                        }
+                    }
+                    queue_results.send(std::move(res));
+                } break;
             case SERVER_TASK_TYPE_SET_RESIDUAL_PROJ:
                 {
                     // Serialize HTP0/backend buffer allocation and scale mutations strictly at

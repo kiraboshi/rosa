@@ -129,6 +129,9 @@ static void check_model(bool moe) {
     assert(!probe->take());
 
     using namespace mobiinfer::lab;
+    // A scratch pass must leave both the chat state and a pending live
+    // observation intact, including when an edit is rejected.
+    probe->arm(true);
     const auto live_position = llama_memory_seq_pos_max(llama_get_memory(ctx), 0);
     const auto parsed = tokenize(model, "abc");
     assert(!parsed.empty());
@@ -136,31 +139,39 @@ static void check_model(bool moe) {
     try { tokenize(model, std::string(100, 'a')); } catch (const std::runtime_error &) { too_long = true; }
     assert(too_long);
     auto tokens = std::vector<llama_token>{1, 4, 5};
-    auto sample = inspect(model, tokens);
+    auto sample = inspect(ctx, tokens);
     assert(sample == *data);
     const auto strongest = std::max_element(sample.begin() + 4, sample.begin() + 132,
         [](float a, float b) { return std::abs(a) < std::abs(b); });
     const int index = strongest - sample.begin() - 4;
     const int slot = moe ? 0 : -1;
-    const auto base = Pass({{0, slot, index, 0}}, false).run(model, tokens);
+    const auto base = Pass({{0, slot, index, 0}}, false).run(ctx, tokens);
     assert(base.hits.front().before == *strongest);
     assert(base.hits.front().after == *strongest);
     for (float gain : {0.f, 0.5f, 2.f, -1.f}) {
-        const auto changed = Pass({{0, slot, index, gain}}, true).run(model, tokens);
+        const auto changed = Pass({{0, slot, index, gain}}, true).run(ctx, tokens);
         assert(changed.hits.front().before == *strongest);
         assert(changed.hits.front().after == *strongest * gain);
         assert(changed.layers.at(0) != base.layers.at(0));
         assert(changed.probabilities != base.probabilities);
     }
-    const auto multi = Pass({{0, slot, index, 0}, {1, slot, 0, -1}}, true).run(model, tokens);
+    const auto multi = Pass({{0, slot, index, 0}, {1, slot, 0, -1}}, true).run(ctx, tokens);
     assert(multi.hits.size() == 2 && multi.hits[0].after == 0 && multi.hits[1].after == -multi.hits[1].before);
     for (auto bad : std::vector<Edit>{{4, slot, 0, 0}, {0, slot, 128, 0}, {0, slot, 1, 100}}) {
         bool rejected = false;
-        try { Pass({bad}, true).run(model, tokens); } catch (const std::runtime_error &) { rejected = true; }
+        try { Pass({bad}, true).run(ctx, tokens); } catch (const std::runtime_error &) { rejected = true; }
         assert(rejected);
     }
-    assert(inspect(model, tokens) == sample);
+    assert(inspect(ctx, tokens) == sample);
     assert(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == live_position);
+    assert(!probe->take());
+    const auto next = decode(1);
+    assert(probe->take());
+    llama_memory_clear(llama_get_memory(ctx), true);
+    decode(3);
+    decode(1);
+    decode(1);
+    assert(decode(1) == next);
     llama_memory_clear(llama_get_memory(ctx), true);
     assert(decode(3) == baseline);
     llama_free(ctx);

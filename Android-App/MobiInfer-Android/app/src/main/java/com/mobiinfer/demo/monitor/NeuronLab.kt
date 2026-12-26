@@ -24,9 +24,13 @@ internal class NeuronPlan {
     fun restore(target: NeuronTarget) { items.remove(target) }
     fun clear() = items.clear()
 
-    fun encode() = items.flatMap { (target, gain) ->
-        listOf(target.layer, target.slot ?: -1, target.index, gain.doubled)
-    }.toIntArray()
+    fun encode() = encode(changes)
+
+    companion object {
+        fun encode(changes: List<Pair<NeuronTarget, Gain>>) = changes.flatMap { (target, gain) ->
+            listOf(target.layer, target.slot ?: -1, target.index, gain.doubled)
+        }.toIntArray()
+    }
 }
 
 internal data class NeuronComparison(

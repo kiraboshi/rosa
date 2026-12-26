@@ -3647,6 +3647,22 @@ void MoeRuntime::setSamplingTemperature(float temp) {
     }
 }
 
+void MoeRuntime::runWhenIdle(std::function<void(llama_context *)> callback) {
+    if (!impl->server || !impl->worker.joinable() || impl->is_cancelled_or_failed()) {
+        throw std::runtime_error("unavailable");
+    }
+    auto reader = impl->server->get_response_reader();
+    server_task task(SERVER_TASK_TYPE_IDLE_CALLBACK);
+    task.id = reader.get_new_id();
+    task.idle_callback = std::move(callback);
+    reader.post_task(std::move(task));
+    auto response = reader.next([this] { return impl->is_cancelled_or_failed(); });
+    auto * result = dynamic_cast<server_task_result_idle_callback *>(response.get());
+    if (!result) throw std::runtime_error("unavailable");
+    if (result->error) std::rethrow_exception(result->error);
+    if (!result->ran) throw std::runtime_error("busy");
+}
+
 bool MoeRuntime::setResidualProjection(const std::string & path, float scale) {
     if (!std::isfinite(scale) || scale < 0.0f) {
         return false;

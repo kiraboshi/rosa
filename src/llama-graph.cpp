@@ -1972,7 +1972,9 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         }
         return name;
     };
-    const bool split_layout = type_op == LLM_FFN_SILU &&
+    // Split paths expose masked partial rows. A scratch experiment must
+    // read and edit the complete activation before the down projection.
+    const bool split_layout = !cparams.whole_expert_activations && type_op == LLM_FFN_SILU &&
         !weight_before_ffn && !gate_up_exps &&
         up_exps && gate_exps && down_exps &&
         !up_exps_b && !gate_exps_b && !down_exps_b &&

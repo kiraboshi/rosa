@@ -63,6 +63,7 @@ import com.mobiinfer.demo.monitor.CallLog
 import com.mobiinfer.demo.monitor.CallRecord
 import com.mobiinfer.demo.monitor.DecodeMeter
 import com.mobiinfer.demo.monitor.ModelKind
+import com.mobiinfer.demo.monitor.NeuronProbe
 import com.mobiinfer.demo.monitor.OnlineFacts
 import com.mobiinfer.demo.agent.extend.AgentInstructions
 import com.mobiinfer.demo.agent.extend.AgentPrompt
@@ -496,6 +497,14 @@ object AgentRuntimeProvider {
             openAccess = { openAccess(it) },
             confirm = { title, lines -> gate.confirm(title, lines) },
         )
+        val neurons = NeuronTools(
+            model = { LlamaEngine.loadedModelId },
+            session = NeuronProbe::session,
+            run = { id, prompt, edits ->
+                val engine = LlamaEngine.getInstanceOrNull() ?: error("unavailable")
+                engine.runNeuronLab(id, prompt, edits)
+            },
+        )
         val baseTools = {
             // Subagents only look things up: they never act on the phone themselves.
             val lookup = DefaultTools.withSubagents(env, llm, { AgentRoles.load(rolesDirectory) }, prompt = { prompt.read() })
@@ -545,7 +554,7 @@ object AgentRuntimeProvider {
                     },
                 )
             },
-            reserved = { baseTools().map { it.name }.toSet() + LoadToolsTool.NAME },
+            reserved = { baseTools().map { it.name }.toSet() + ToolGroups.NEURONS.tools + LoadToolsTool.NAME },
             audit = audit,
         )
         plugins = manager
@@ -590,7 +599,7 @@ object AgentRuntimeProvider {
             sends = { rule -> whereJudged(app, rule) },
         )
         catalog = ToolCatalog(
-            all = { baseTools() + extension.all + manager.tools() + ruleTools.all + content.all + loadTools.create() },
+            all = { baseTools() + extension.all + manager.tools() + ruleTools.all + content.all + neurons.all + loadTools.create() },
             canRun = offer::offered,
             loaded = loadedTools,
         ).apply { sessionId = { made.get()?.currentSessionId } }
