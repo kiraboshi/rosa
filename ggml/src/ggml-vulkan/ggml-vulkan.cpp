@@ -882,8 +882,8 @@ struct vk_device_struct {
     vk_pipeline pipeline_pool2d_f32;
     vk_pipeline pipeline_rwkv_wkv6_f32;
     vk_pipeline pipeline_rwkv_wkv7_f32;
-    // [size_idx][kda] where size_idx: 0=d32, 1=d64, 2=d128
-    vk_pipeline pipeline_gated_delta_net[3][2];
+    // [size_idx][kda] where size_idx: 0=d32, 1=d64, 2=d128, 3=k64/v32
+    vk_pipeline pipeline_gated_delta_net[4][2];
     vk_pipeline pipeline_ssm_scan_f32_d128;
     vk_pipeline pipeline_ssm_scan_f32_d256;
     vk_pipeline pipeline_ssm_conv_f32;
@@ -5048,25 +5048,27 @@ static void ggml_vk_load_shaders(vk_device& device) {
     ggml_vk_create_pipeline(device, device->pipeline_rwkv_wkv7_f32, "rwkv_wkv7_f32", rwkv_wkv7_f32_len, rwkv_wkv7_f32_data, "main", 8, sizeof(vk_op_rwkv_wkv7_push_constants), {1, 1, 1}, {device->subgroup_size}, 1);
 
     {
-        const uint32_t gdn_sizes[] = {32, 64, 128};
+        const uint32_t gdn_sizes[][2] = {{32, 32}, {64, 64}, {128, 128}, {64, 32}};
         const char * gdn_names[][2] = {
             {"gated_delta_net_f32_d32",     "gated_delta_net_f32_d32_kda"},
             {"gated_delta_net_f32_d64",     "gated_delta_net_f32_d64_kda"},
             {"gated_delta_net_f32_d128",    "gated_delta_net_f32_d128_kda"},
+            {"gated_delta_net_f32_k64_v32", "gated_delta_net_f32_k64_v32_kda"},
         };
         const bool use_subgroup_reduce = device->subgroup_arithmetic;
-        for (uint32_t si = 0; si < 3; si++) {
-            const uint32_t S_V = gdn_sizes[si];
+        for (uint32_t si = 0; si < 4; si++) {
+            const uint32_t S_K = gdn_sizes[si][0];
+            const uint32_t S_V = gdn_sizes[si][1];
             GGML_ASSERT(is_pow2(S_V));
 
             uint32_t lanes_per_column;
             if (S_V >= 128u && device->subgroup_clustered) {
                 lanes_per_column = 8u;
             } else {
-                // Use largest power-of-two that divides both S_V and subgroup_size so that
-                // (1) S_V % lanes_per_column == 0 and (2) S_V % (subgroup_size / lanes_per_column) == 0.
+                // Use largest power-of-two that divides both S_K and subgroup_size so that
+                // (1) S_K % lanes_per_column == 0 and (2) S_V % (subgroup_size / lanes_per_column) == 0.
                 // This means we don't need extra bounds checking logic in the shader.
-                lanes_per_column = std::min(S_V, device->subgroup_size);
+                lanes_per_column = std::min(S_K, device->subgroup_size);
             }
 
             const bool need_clustered_shader = lanes_per_column != 1 && (lanes_per_column < device->subgroup_size);
@@ -5089,7 +5091,7 @@ static void ggml_vk_load_shaders(vk_device& device) {
             for (uint32_t kda = 0; kda < 2; kda++) {
                 ggml_vk_create_pipeline(device, device->pipeline_gated_delta_net[si][kda],
                     gdn_names[si][kda], gdn_len, gdn_data, "main", 7, sizeof(vk_op_gated_delta_net_push_constants),
-                    wg_denoms, {S_V, kda, device->subgroup_size, lanes_per_column}, 1, true, use_subgroup_reduce, device->subgroup_size);
+                    wg_denoms, {S_V, kda, device->subgroup_size, lanes_per_column, S_K}, 1, true, use_subgroup_reduce, device->subgroup_size);
             }
         }
     }
@@ -10347,10 +10349,11 @@ static vk_pipeline ggml_vk_op_get_pipeline(ggml_backend_vk_context * ctx, const 
     case GGML_OP_GATED_DELTA_NET:
         if (src0->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
             const uint32_t S_v = dst->src[2]->ne[0];
-            const uint32_t kda = (dst->src[3]->ne[0] == (int64_t)S_v) ? 1 : 0;
+            const uint32_t S_k = src0->ne[0];
+            const uint32_t kda = (dst->src[3]->ne[0] == (int64_t)S_k) ? 1 : 0;
             uint32_t si;
             switch (S_v) {
-                case 32:  si = 0; break;
+                case 32:  si = S_k == 64 ? 3 : 0; break;
                 case 64:  si = 1; break;
                 case 128: si = 2; break;
                 default: return nullptr;
@@ -11234,7 +11237,7 @@ static void ggml_vk_gated_delta_net(ggml_backend_vk_context * ctx, vk_context& s
     const uint32_t n_tokens = (uint32_t)src_v->ne[2];
     const uint32_t n_seqs   = (uint32_t)src_v->ne[3];
 
-    // K (snapshot slot count) is an op param; state holds s0 only [S_v, S_v, H, n_seqs].
+    // K (snapshot slot count) is an op param; state holds s0 only [S_k, S_v, H, n_seqs].
     const uint32_t K = (uint32_t)ggml_get_op_params_i32(dst, 0);
 
     const uint32_t s_off = S_v * H * n_tokens * n_seqs;
@@ -11263,7 +11266,7 @@ static void ggml_vk_gated_delta_net(ggml_backend_vk_context * ctx, vk_context& s
     const uint32_t neq1 = (uint32_t)src_q->ne[1];
     const uint32_t rq3  = (uint32_t)(src_v->ne[3] / src_q->ne[3]);
 
-    const float scale = 1.0f / sqrtf((float)S_v);
+    const float scale = 1.0f / sqrtf((float)src_q->ne[0]);
     const vk_op_gated_delta_net_push_constants pc = {
         H, n_tokens, n_seqs, s_off,
         sq1, sq2, sq3,
@@ -16738,6 +16741,10 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
         case GGML_OP_GATED_DELTA_NET:
             {
                 const uint32_t S_v = op->src[2]->ne[0];
+                const uint32_t S_k = op->src[0]->ne[0];
+                if (S_k != S_v && !(S_k == 64 && S_v == 32)) {
+                    return false;
+                }
                 if (S_v != 32 && S_v != 64 && S_v != 128) {
                     return false;
                 }

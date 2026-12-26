@@ -166,6 +166,13 @@ struct block_q5_1_packed32
 #define DATA_A_QUANT_LEGACY
 #endif
 
+// Adreno can zero-extend signed unpack8 results on conversion to float.
+// Extract each signed byte in 32-bit arithmetic for Q8_0 weights and KV.
+vec4 unpack_q8_0(int lo, int hi) {
+    return vec4(bitfieldExtract(lo, 0, 8), bitfieldExtract(lo, 8, 8),
+                bitfieldExtract(hi, 0, 8), bitfieldExtract(hi, 8, 8));
+}
+
 #define QUANT_K_Q8_0 32
 #define QUANT_R_Q8_0 1
 

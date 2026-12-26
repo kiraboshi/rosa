@@ -1338,6 +1338,25 @@ Java_com_mobiinfer_demo_LlamaEngine_lastErrorNative(JNIEnv *env, jobject /*unuse
         static_cast<jsize>(u16.size()));
 }
 
+// The GGUF defaults to four loops and per-loop KV. Keep the selected budget
+// and cache mode on both the initial load and any CPU recovery load.
+static std::vector<llama_model_kv_override> dory2_kv_overrides(int loops) {
+    if (loops < 1 || loops > 4) {
+        return {};
+    }
+    std::vector<llama_model_kv_override> overrides;
+    std::string error;
+    const std::string json = nlohmann::json{
+        { "dory2.num_loops", loops },
+        { "dory2.recurrent_kv_cache_mode", "last_loop" },
+    }.dump();
+    if (!mobiinfer::parse_kv_overrides_json(json, overrides, error)) {
+        LOGw("Dory KV overrides rejected: %s", error.c_str());
+        return {};
+    }
+    return overrides;
+}
+
 extern "C"
 JNIEXPORT jint JNICALL
 Java_com_mobiinfer_demo_LlamaEngine_load(JNIEnv *env, jobject, jstring jmodel_path,
@@ -1349,6 +1368,15 @@ Java_com_mobiinfer_demo_LlamaEngine_load(JNIEnv *env, jobject, jstring jmodel_pa
         unload_native_state();
     }
     RuntimeBackend active_backend = refresh_runtime_backend();
+    const int dory2_loops = g_primary_dory2_num_loops.load(std::memory_order_acquire);
+    // The HTP kernel only supports square recurrent state. Prefer Vulkan for
+    // Dory when available, preserving a CPU-only selection and memory fallback.
+    if (dory2_loops > 0 && jexperts_path == nullptr && active_backend == RuntimeBackend::NPU_HEXAGON) {
+        const auto gpu = find_vulkan_gpu_device();
+        std::lock_guard<std::mutex> lk(g_backend_mu);
+        active_backend = g_active_backend = gpu ? RuntimeBackend::GPU_VULKAN : RuntimeBackend::CPU;
+        g_backend_description = gpu ? "Vulkan GPU (Dory 2.0)" : "CPU (Dory 2.0)";
+    }
     llama_model_params model_params = llama_model_default_params();
     const bool tight_vmem = (active_backend == RuntimeBackend::NPU_HEXAGON) && tight_htp_vmem();
     g_moe = jexperts_path != nullptr;
@@ -1588,18 +1616,9 @@ Java_com_mobiinfer_demo_LlamaEngine_load(JNIEnv *env, jobject, jstring jmodel_pa
         return 0; // The CLI core loads target, draft and vision together in prepare().
     }
 
-    std::vector<llama_model_kv_override> primary_kv_overrides;
-    const int dory2_loops = g_primary_dory2_num_loops.load(std::memory_order_acquire);
-    if (dory2_loops >= 1 && dory2_loops <= 4) {
-        std::string ov_err;
-        const std::string ov_json = nlohmann::json{
-            { "dory2.num_loops", dory2_loops },
-            { "dory2.recurrent_kv_cache_mode", "last_loop" },
-        }.dump();
-        if (mobiinfer::parse_kv_overrides_json(ov_json, primary_kv_overrides, ov_err) &&
-            !primary_kv_overrides.empty()) {
-            model_params.kv_overrides = primary_kv_overrides.data();
-        }
+    auto primary_kv_overrides = dory2_kv_overrides(dory2_loops);
+    if (!primary_kv_overrides.empty()) {
+        model_params.kv_overrides = primary_kv_overrides.data();
     }
 
     llama_model * model = nullptr;
@@ -2105,6 +2124,10 @@ Java_com_mobiinfer_demo_LlamaEngine_prepare(JNIEnv * /*env*/, jobject /*unused*/
         cpu_params.n_gpu_layers = 0;
         cpu_params.devices = g_cpu_only_devices;
         cpu_params.use_mmap = true;
+        auto overrides = dory2_kv_overrides(g_primary_dory2_num_loops.load(std::memory_order_acquire));
+        if (!overrides.empty()) {
+            cpu_params.kv_overrides = overrides.data();
+        }
         g_model = llama_model_load_from_file(g_loaded_model_path.c_str(), cpu_params);
         if (g_model) {
             if (!g_loaded_mmproj_path.empty()) {
