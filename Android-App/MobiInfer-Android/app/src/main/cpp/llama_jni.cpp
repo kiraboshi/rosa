@@ -33,6 +33,7 @@
 #include "mtmd.h"
 #include "mtmd-helper.h"
 #include "q4-trace.h"
+#include "server-lab.h"
 #include "q4-diag.h"
 #include "moe_config.h"
 #include "moe_runtime.h"
@@ -496,6 +497,57 @@ void mobiinfer::with_neuron_lab(std::function<void(llama_context *)> run) {
     } else {
         throw std::runtime_error("unavailable");
     }
+}
+
+static server_lab_runtime_state g_direct_lab_state;
+static std::atomic<bool>        g_direct_lab_abort { false };
+
+std::string mobiinfer::run_neuron_lab_json(const std::string & op, const std::string & payload_json) {
+    if (g_moe_runtime) {
+        return g_moe_runtime->runLabJson(op, payload_json);
+    }
+    if (!g_context || !g_model) {
+        throw std::runtime_error("unavailable");
+    }
+    server_lab_op lab_op = SERVER_LAB_OP_INFO;
+    if (!server_lab_op_from_name(op, lab_op)) {
+        throw std::runtime_error("invalid_op");
+    }
+    if (lab_op == SERVER_LAB_OP_RESET) {
+        g_direct_lab_abort.store(true, std::memory_order_release);
+    }
+    nlohmann::ordered_json payload = nlohmann::ordered_json::object();
+    if (!payload_json.empty()) {
+        payload = nlohmann::ordered_json::parse(payload_json);
+    }
+
+    server_lab_exec_context ectx;
+    ectx.model          = g_model;
+    ectx.ctx            = g_context;
+    ectx.vocab          = llama_model_get_vocab(g_model);
+    ectx.model_name     = "";
+    ectx.n_batch        = std::max(1, g_batch_size);
+    ectx.n_ctx_slot     = (int32_t) llama_n_ctx(g_context);
+    ectx.n_slots_total  = 1;
+    ectx.n_slots_busy   = 0;
+    ectx.loaded_rp_path = &g_residual_proj_path;
+    ectx.state          = &g_direct_lab_state;
+    ectx.abort_flag     = &g_direct_lab_abort;
+    ectx.clear_all_slots = []() {
+        if (g_context) {
+            common_context_seq_rm(g_context, -1, -1, -1);
+        }
+    };
+
+    if (lab_op != SERVER_LAB_OP_RESET && g_direct_lab_abort.load(std::memory_order_acquire)) {
+        g_direct_lab_abort.store(false, std::memory_order_release);
+    }
+
+    const auto res = server_lab_execute(lab_op, payload, ectx);
+    if (!res.ok) {
+        throw std::runtime_error(res.error_msg.empty() ? "lab_failed" : res.error_msg);
+    }
+    return res.body.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
 }
 
 static std::string                        g_experts_path;

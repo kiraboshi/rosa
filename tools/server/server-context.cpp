@@ -6,6 +6,7 @@
 #include <optional>
 #include <cstdlib>
 #include "server-http.h"
+#include "server-lab.h"
 #include "server-task.h"
 #include "server-queue.h"
 #include "server-dflash-swa.h"
@@ -796,6 +797,8 @@ private:
     uint32_t                                 kv_snapshot_min_tokens   = 4096;
     static constexpr int32_t                 k_kv_snapshot_min_new_tokens_resave = 2048;
     std::string                              loaded_residual_proj_path;
+    server_lab_runtime_state                 lab_state;
+    mutable std::atomic<bool>                lab_abort_requested { false };
     server_deferred_mmproj_config            deferred_mmproj;
 
     void set_deferred_mmproj(server_deferred_mmproj_config config) {
@@ -3885,6 +3888,94 @@ private:
                     queue_results.send(std::move(res));
                     queue_tasks.pop_deferred_task(-2);
                 } break;
+            case SERVER_TASK_TYPE_LAB_OP:
+                {
+                    const auto lab_op = (server_lab_op) task.lab.op;
+                    const bool is_read_only = (lab_op == SERVER_LAB_OP_INFO || lab_op == SERVER_LAB_OP_GET_STATE);
+                    const bool is_reset     = (lab_op == SERVER_LAB_OP_RESET);
+
+                    if (is_reset) {
+                        // Emergency hard reset: abort every active slot immediately so a
+                        // runaway ablated generation can never freeze the device.
+                        int cancelled = 0;
+                        for (auto & slot : slots) {
+                            if (slot.is_processing()) {
+                                slot.release();
+                                cancelled++;
+                            }
+                        }
+                        if (cancelled > 0) {
+                            SRV_WRN("neuron-lab reset: forcefully cancelled %d active slot(s)\n", cancelled);
+                        }
+                    } else if (!is_read_only && !are_all_slots_idle()) {
+                        SRV_DBG("slots busy, deferring LAB_OP=%d task, id_task = %d\n", (int) lab_op, task.id);
+                        queue_tasks.defer(std::move(task));
+                        break;
+                    }
+
+                    int32_t busy_slots = 0;
+                    for (const auto & slot : slots) {
+                        if (slot.is_processing()) {
+                            busy_slots++;
+                        }
+                    }
+
+                    if (!is_read_only) {
+                        (void) ensure_kv_resident_for_server("neuron_lab");
+                    }
+
+                    server_lab_exec_context ectx;
+                    ectx.model          = model_tgt;
+                    ectx.ctx            = ctx_tgt;
+                    ectx.vocab          = vocab;
+                    ectx.chat_params    = &chat_params;
+                    ectx.model_name     = model_name;
+                    ectx.n_batch        = params_base.n_batch;
+                    ectx.n_ctx_slot     = n_ctx_slot;
+                    ectx.n_slots_total  = (int32_t) slots.size();
+                    ectx.n_slots_busy   = busy_slots;
+                    ectx.loaded_rp_path = &loaded_residual_proj_path;
+                    ectx.state          = &lab_state;
+                    ectx.abort_flag     = &lab_abort_requested;
+                    ectx.clear_all_slots = [this]() {
+                        if (prompt_cache) {
+                            prompt_cache->states.clear();
+                        }
+                        for (auto & slot : slots) {
+                            if (!slot.is_processing()) {
+                                slot.prompt_clear(false);
+                            }
+                        }
+                        if (ctx_tgt) {
+                            (void) llama_context_kv_ensure_resident(ctx_tgt);
+                        }
+                        if (ctx_dft) {
+                            (void) llama_context_kv_ensure_resident(ctx_dft.get());
+                        }
+                        kv_trim_pending = true;
+                        if (are_all_slots_idle()) {
+                            maybe_trim_kv_memory();
+                        }
+                    };
+
+                    if (!is_reset && lab_abort_requested.load(std::memory_order_acquire)) {
+                        // Clear stale abort flag before starting a new explicit lab operation
+                        lab_abort_requested.store(false, std::memory_order_release);
+                    }
+
+                    const auto exec_res = server_lab_execute(lab_op, task.lab.payload, ectx);
+
+                    auto res = std::make_unique<server_task_result_lab>();
+                    res->id          = task.id;
+                    res->ok          = exec_res.ok;
+                    res->http_status = exec_res.http_status;
+                    res->error_msg   = exec_res.error_msg;
+                    res->body        = exec_res.body;
+                    queue_results.send(std::move(res));
+                    if (!is_read_only) {
+                        queue_tasks.pop_deferred_task(-2);
+                    }
+                } break;
         }
     }
 
@@ -6179,6 +6270,10 @@ void server_context::wakeup_responses() {
     impl->queue_results.wakeup();
 }
 
+void server_context::request_lab_abort() {
+    impl->lab_abort_requested.store(true, std::memory_order_release);
+}
+
 llama_context * server_context::get_llama_context() const {
     return impl->ctx_tgt;
 }
@@ -7575,6 +7670,65 @@ void server_routes::init_routes() {
         res->ok(result->to_json());
         return res;
     };
+
+    auto make_lab_handler = [this](server_lab_op op, bool parse_body, bool high_priority) -> server_http_context::handler_t {
+        return [this, op, parse_body, high_priority](const server_http_req & req) {
+            auto res = create_response();
+            json payload = json::object();
+            if (parse_body && !req.body.empty()) {
+                try {
+                    payload = json::parse(req.body);
+                } catch (const std::exception & e) {
+                    res->error(format_error_response(std::string("Invalid JSON body: ") + e.what(), ERROR_TYPE_INVALID_REQUEST));
+                    return res;
+                }
+            }
+
+            if (op == SERVER_LAB_OP_RESET) {
+                // Signal immediate abort to any in-flight lab compare/sweep loop BEFORE enqueuing.
+                ctx_server.lab_abort_requested.store(true, std::memory_order_release);
+            }
+
+            auto & rd = res->rd;
+            {
+                server_task task(SERVER_TASK_TYPE_LAB_OP);
+                task.id          = rd.get_new_id();
+                task.lab.op      = (int32_t) op;
+                task.lab.payload = std::move(payload);
+                rd.post_task(std::move(task), high_priority);
+            }
+
+            auto result = rd.next(req.should_stop);
+            if (!result) {
+                GGML_ASSERT(req.should_stop());
+                return res;
+            }
+            if (result->is_error()) {
+                res->error(result->to_json());
+                return res;
+            }
+            auto * lab_res = dynamic_cast<server_task_result_lab *>(result.get());
+            GGML_ASSERT(lab_res != nullptr);
+            if (!lab_res->ok) {
+                const error_type et = lab_res->http_status == 503
+                    ? ERROR_TYPE_UNAVAILABLE
+                    : (lab_res->http_status == 400 ? ERROR_TYPE_INVALID_REQUEST : ERROR_TYPE_SERVER);
+                res->error(format_error_response(lab_res->error_msg, et));
+                return res;
+            }
+            res->ok(lab_res->body);
+            return res;
+        };
+    };
+
+    this->get_lab_info           = make_lab_handler(SERVER_LAB_OP_INFO,              /*parse_body=*/false, /*high_priority=*/true);
+    this->get_lab_state          = make_lab_handler(SERVER_LAB_OP_GET_STATE,         /*parse_body=*/false, /*high_priority=*/true);
+    this->post_lab_interventions = make_lab_handler(SERVER_LAB_OP_SET_INTERVENTIONS, /*parse_body=*/true,  /*high_priority=*/false);
+    this->post_lab_directions    = make_lab_handler(SERVER_LAB_OP_SET_DIRECTIONS,    /*parse_body=*/true,  /*high_priority=*/false);
+    this->post_lab_probe         = make_lab_handler(SERVER_LAB_OP_PROBE,             /*parse_body=*/true,  /*high_priority=*/false);
+    this->post_lab_compare       = make_lab_handler(SERVER_LAB_OP_COMPARE,           /*parse_body=*/true,  /*high_priority=*/false);
+    this->post_lab_sweep         = make_lab_handler(SERVER_LAB_OP_SWEEP,             /*parse_body=*/true,  /*high_priority=*/false);
+    this->post_lab_reset         = make_lab_handler(SERVER_LAB_OP_RESET,             /*parse_body=*/true,  /*high_priority=*/true);
 }
 
 json server_routes::get_model_info() const {

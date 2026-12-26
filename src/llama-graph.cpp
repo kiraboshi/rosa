@@ -989,6 +989,14 @@ void llm_graph_result::reset() {
     t_qsa_topk.resize(LLAMA_MAX_LAYERS);
     std::fill(t_qsa_topk.begin(), t_qsa_topk.end(), nullptr);
 
+    t_lab_residual.assign(LLAMA_MAX_LAYERS, nullptr);
+    t_lab_attn_out.assign(LLAMA_MAX_LAYERS, nullptr);
+    t_lab_ffn_out.assign(LLAMA_MAX_LAYERS, nullptr);
+    t_lab_ffn_hidden.assign(LLAMA_MAX_LAYERS, nullptr);
+    t_lab_moe_probs.assign(LLAMA_MAX_LAYERS, nullptr);
+    t_lab_moe_topk.assign(LLAMA_MAX_LAYERS, nullptr);
+    t_lab_moe_weights.assign(LLAMA_MAX_LAYERS, nullptr);
+
     t_sampled.clear();
     t_sampled_probs.clear();
     t_sampled_logits.clear();
@@ -1104,6 +1112,22 @@ void llm_graph_result::set_outputs(const llm_graph_params & params) {
             ggml_set_output(t);
         }
     }
+    if (params.neuron_probe && params.neuron_probe->enabled) {
+        auto mark_vec = [](std::vector<ggml_tensor *> & vec) {
+            for (ggml_tensor * t : vec) {
+                if (t != nullptr) {
+                    ggml_set_output(t);
+                }
+            }
+        };
+        mark_vec(t_lab_residual);
+        mark_vec(t_lab_attn_out);
+        mark_vec(t_lab_ffn_out);
+        mark_vec(t_lab_ffn_hidden);
+        mark_vec(t_lab_moe_probs);
+        mark_vec(t_lab_moe_topk);
+        mark_vec(t_lab_moe_weights);
+    }
 }
 
 bool llm_graph_result::can_reuse(const llm_graph_params & params) {
@@ -1210,6 +1234,8 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     moe_prefill_pf_all_rows (params.moe_prefill_pf_all_rows),
     moe_prefill_pf_topk     (params.moe_prefill_pf_topk),
     cross            (params.cross),
+    neuron_lab       (params.neuron_lab.get()),
+    neuron_probe     (params.neuron_probe),
     samplers         (params.samplers),
     cb_func          (params.cb),
     res              (params.res),
@@ -1253,7 +1279,27 @@ llama_moe_routed_views llm_graph_context::moe_routed_views(const llama_model & m
 ggml_tensor * llm_graph_context::build_cvec(
          ggml_tensor * cur,
                  int   il) const {
-    return cvec->apply_to(ctx0, cur, il);
+    cur = cvec->apply_to(ctx0, cur, il);
+    if (neuron_lab && il >= 0) {
+        cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_RESIDUAL_POST_FFN);
+    }
+    if (neuron_probe && neuron_probe->enabled &&
+        (neuron_probe->capture_residual || neuron_probe->logit_lens_top_k > 0) &&
+        neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+        il >= 0 && (size_t) il < res->t_lab_residual.size()) {
+        res->t_lab_residual[(size_t) il] = cur;
+        ggml_build_forward_expand(gf, cur);
+    }
+    return cur;
+}
+
+ggml_tensor * llm_graph_context::build_lab_post_attn(
+         ggml_tensor * cur,
+                 int   il) const {
+    if (neuron_lab && il >= 0) {
+        cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_RESIDUAL_POST_ATTN);
+    }
+    return cur;
 }
 
 ggml_tensor * llm_graph_context::build_lora_mm(
@@ -1573,6 +1619,16 @@ ggml_tensor * llm_graph_context::build_ffn(
         cb(cur, "ffn_gate_par", il);
     }
 
+    if (neuron_lab && il >= 0 && down != nullptr) {
+        cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_FFN_HIDDEN);
+    }
+    if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_ffn_hidden &&
+        down != nullptr && neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+        il >= 0 && (size_t) il < res->t_lab_ffn_hidden.size()) {
+        res->t_lab_ffn_hidden[(size_t) il] = cur;
+        ggml_build_forward_expand(gf, cur);
+    }
+
     if (down) {
         cur = build_lora_mm(down, cur);
         if (arch == LLM_ARCH_GLM4 || arch == LLM_ARCH_GLM4_MOE || arch == LLM_ARCH_JAIS2) {
@@ -1592,6 +1648,18 @@ ggml_tensor * llm_graph_context::build_ffn(
     if (down_s) {
         cur = ggml_mul(ctx0, cur, down_s);
         cb(cur, "ffn_down_s", il);
+    }
+
+    if (down != nullptr) {
+        if (neuron_lab && il >= 0) {
+            cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_FFN_OUT);
+        }
+        if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_ffn_out &&
+            neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+            il >= 0 && (size_t) il < res->t_lab_ffn_out.size()) {
+            res->t_lab_ffn_out[(size_t) il] = cur;
+            ggml_build_forward_expand(gf, cur);
+        }
     }
 
     return cur;
@@ -1858,6 +1926,8 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
     }
     cb(probs, "ffn_moe_probs", il);
 
+    ggml_tensor * probs_2d_probe = probs;
+
     // add experts selection bias - introduced in DeepSeek V3
     // leave probs unbiased as it's later used to get expert weights
     ggml_tensor * selection_probs = probs;
@@ -1900,6 +1970,10 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         selection_probs = ggml_set_rows(ctx0, ggml_fill(ctx0, selection_groups, -INFINITY), selection_probs, expert_groups); // [n_exp_per_group, n_expert_groups, n_tokens]
         selection_probs = ggml_reshape_2d(ctx0, selection_probs, n_expert, n_tokens); // [n_expert, n_tokens]
         cb(selection_probs, "ffn_moe_probs_masked", il);
+    }
+
+    if (neuron_lab && il >= 0) {
+        selection_probs = neuron_lab->apply_moe_router_bias(ctx0, selection_probs, il);
     }
 
     // select experts
@@ -1951,6 +2025,20 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
     if (w_scale != 0.0f && w_scale != 1.0f) {
         weights = ggml_scale(ctx0, weights, w_scale);
         cb(weights, "ffn_moe_weights_scaled", il);
+    }
+
+    if (neuron_lab && il >= 0) {
+        weights = neuron_lab->apply_moe_expert_scale(ctx0, weights, selected_experts, il);
+    }
+
+    if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_moe_router &&
+        neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+        il >= 0 && (size_t) il < res->t_lab_moe_probs.size()) {
+        res->t_lab_moe_probs[(size_t) il]   = probs_2d_probe;
+        res->t_lab_moe_topk[(size_t) il]    = selected_experts;
+        res->t_lab_moe_weights[(size_t) il] = weights;
+        ggml_build_forward_expand(gf, probs_2d_probe);
+        ggml_build_forward_expand(gf, selected_experts);
     }
 
     //call early so that topk-moe can be used
@@ -2374,6 +2462,16 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
     }
 
     cb(moe_out, "ffn_moe_out", il);
+
+    if (neuron_lab && il >= 0) {
+        moe_out = neuron_lab->apply_site(ctx0, moe_out, il, LLAMA_LAB_SITE_FFN_OUT);
+    }
+    if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_ffn_out &&
+        neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+        il >= 0 && (size_t) il < res->t_lab_ffn_out.size()) {
+        res->t_lab_ffn_out[(size_t) il] = moe_out;
+        ggml_build_forward_expand(gf, moe_out);
+    }
 
     return moe_out;
 }
@@ -2930,6 +3028,10 @@ ggml_tensor * llm_graph_context::build_attn(
     ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask, sinks, v_mla, kq_scale, il);
     cb(cur, "kqv_out", il);
 
+    if (neuron_lab && il >= 0) {
+        cur = neuron_lab->apply_attn_heads(ctx0, cur, il);
+    }
+
     if (inp->self_v_rot) {
         cur = llama_mul_mat_hadamard(ctx0, cur, inp->self_v_rot);
     }
@@ -2949,6 +3051,18 @@ ggml_tensor * llm_graph_context::build_attn(
 
     if (wo_b) {
         cur = ggml_add(ctx0, cur, wo_b);
+    }
+
+    if (wo != nullptr) {
+        if (neuron_lab && il >= 0) {
+            cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_ATTN_OUT);
+        }
+        if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_attn_out &&
+            neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+            il >= 0 && (size_t) il < res->t_lab_attn_out.size()) {
+            res->t_lab_attn_out[(size_t) il] = cur;
+            ggml_build_forward_expand(gf, cur);
+        }
     }
 
     return cur;

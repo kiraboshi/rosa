@@ -129,6 +129,9 @@ struct server_context {
     // wake all waiting response readers so stopping HTTP handlers can check should_stop() immediately
     void wakeup_responses();
 
+    // Signal an immediate out-of-band abort to any running Neuron Laboratory compare/sweep loop.
+    void request_lab_abort();
+
     // get the underlaying llama_context, can return nullptr if sleeping
     // not thread-safe, should only be used from the main thread
     llama_context * get_llama_context() const;
@@ -211,6 +214,16 @@ struct server_routes {
     server_http_context::handler_t post_rerank;
     server_http_context::handler_t get_lora_adapters;
     server_http_context::handler_t post_lora_adapters;
+
+    // Neuron Laboratory & live ablation research API (/v1/lab/*)
+    server_http_context::handler_t get_lab_info;
+    server_http_context::handler_t get_lab_state;
+    server_http_context::handler_t post_lab_interventions;
+    server_http_context::handler_t post_lab_directions;
+    server_http_context::handler_t post_lab_probe;
+    server_http_context::handler_t post_lab_compare;
+    server_http_context::handler_t post_lab_sweep;
+    server_http_context::handler_t post_lab_reset;
 
     // to be used in router mode
     json get_model_info() const;

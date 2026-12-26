@@ -47,4 +47,11 @@
     <string name="lab_hits">Activations · before → after each change</string>
     <string name="lab_expert">Expert %1$d</string>
     <string name="lab_layers">Layer output change · RMS difference</string>
+    <string name="lab_logit_lens">Logit Lens</string>
+    <string name="lab_layer_sweep">Layer sweep</string>
+    <string name="lab_hard_reset">Hard reset</string>
+    <string name="lab_logit_lens_heading">Logit Lens · layer predictions</string>
+    <string name="lab_moe_router_heading">MoE router · selected experts</string>
+    <string name="lab_sweep_heading">Causal sweep · target %1$s</string>
+    <string name="lab_reset_done">Lab state reset and caches cleared.</string>
 </resources>

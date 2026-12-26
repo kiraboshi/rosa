@@ -39,7 +39,7 @@ object ToolGroups {
 
     val NEURONS = Group(
         key = "neurons",
-        tools = setOf("inspect_neurons", "compare_neurons"),
+        tools = setOf("inspect_neurons", "compare_neurons", "neuron_lab"),
         what = "local model activations and reversible ablation",
     )
 

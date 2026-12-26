@@ -1,4 +1,5 @@
 #include "llama-residual-proj.h"
+#include "llama-neuron-lab.h"
 
 #include "llama-impl.h"
 
@@ -494,6 +495,253 @@ bool llama_residual_proj::load_safetensors(
             bufs_.size(), (double) total_bytes_ / (1024.0 * 1024.0), (double) scale);
 
     return true;
+}
+
+bool llama_residual_proj::load_from_specs(
+        const std::vector<llama_residual_proj_spec_entry> & entries,
+        int32_t                                             n_layer,
+        int32_t                                             n_embd,
+        float                                               scale,
+        const std::function<ggml_backend_buffer_type_t(int32_t)> & select_buft) {
+    clear();
+
+    if (n_layer <= 0 || n_embd <= 0) {
+        throw std::runtime_error("residual-proj: invalid n_layer or n_embd");
+    }
+    if (!std::isfinite(scale)) {
+        throw std::runtime_error("residual-proj: non-finite scale");
+    }
+    if (entries.empty()) {
+        return true;
+    }
+
+    struct layer_host {
+        host_entry attn;
+        host_entry ffn_moe;
+        host_entry ffn_shexp;
+    };
+    std::vector<layer_host> per_layer((size_t) n_layer);
+
+    for (const auto & e : entries) {
+        if (e.layer < 0 || e.layer >= n_layer) {
+            throw std::runtime_error(format("residual-proj: layer %d out of range [0, %d)", e.layer, n_layer));
+        }
+        if (!std::isfinite(e.strength)) {
+            throw std::runtime_error("residual-proj: non-finite entry strength");
+        }
+        if (e.rank <= 0 || e.rank > std::min(n_embd, 1024)) {
+            throw std::runtime_error(format("residual-proj: rank %d out of range", e.rank));
+        }
+        if (e.basis_row_major.size() != (size_t) e.rank * (size_t) n_embd) {
+            throw std::runtime_error(format("residual-proj: basis size %zu != rank(%d) * n_embd(%d)",
+                    e.basis_row_major.size(), e.rank, n_embd));
+        }
+        for (float v : e.basis_row_major) {
+            if (!std::isfinite(v)) {
+                throw std::runtime_error("residual-proj: non-finite value in basis");
+            }
+        }
+
+        std::vector<float> rows = e.basis_row_major;
+        int32_t eff_rank = e.rank;
+        if (e.orthonormalize) {
+            eff_rank = llama_lab_orthonormalize_rows(rows, e.rank, n_embd);
+            if (eff_rank <= 0) {
+                throw std::runtime_error(format("residual-proj: layer %d basis degenerated to zero rank after orthonormalization", e.layer));
+            }
+        }
+
+        // Convert row-major [eff_rank, n_embd] -> B_pt row-major [n_embd, eff_rank]
+        host_entry he;
+        he.has_B    = true;
+        he.has_s    = true;
+        he.rank     = eff_rank;
+        he.strength = e.strength;
+        he.B_pt.resize((size_t) n_embd * (size_t) eff_rank);
+        for (int32_t r = 0; r < eff_rank; ++r) {
+            for (int32_t i = 0; i < n_embd; ++i) {
+                he.B_pt[(size_t) i * (size_t) eff_rank + (size_t) r] = rows[(size_t) r * (size_t) n_embd + (size_t) i];
+            }
+        }
+
+        layer_host & lh = per_layer[(size_t) e.layer];
+        if (e.sublayer == 0 || e.sublayer == 2) {
+            lh.attn = he;
+        }
+        if (e.sublayer == 1 || e.sublayer == 2) {
+            lh.ffn_moe   = he;
+            lh.ffn_shexp = he;
+        }
+    }
+
+    std::vector<unique_pair_spec> specs;
+    struct layer_spec_refs {
+        int32_t attn_idx      = -1;
+        int32_t ffn_moe_idx   = -1;
+        int32_t ffn_shexp_idx = -1;
+        bool    ffn_shared    = false;
+    };
+    std::vector<layer_spec_refs> refs((size_t) n_layer);
+
+    auto add_or_reuse = [&](int32_t il, const host_entry & he, const char * tag,
+                            const std::vector<std::pair<const host_entry *, int32_t>> & existing) -> int32_t {
+        if (!he.has_B) {
+            return -1;
+        }
+        for (const auto & kv : existing) {
+            if (host_entries_identical(*kv.first, he)) {
+                return kv.second;
+            }
+        }
+        unique_pair_spec sp;
+        sp.layer    = il;
+        sp.rank     = he.rank;
+        sp.strength = he.strength;
+        sp.tag      = tag;
+        sp.B_ggml.resize((size_t) n_embd * (size_t) he.rank);
+        sp.B_t_ggml.resize((size_t) he.rank * (size_t) n_embd);
+        for (int32_t i = 0; i < n_embd; ++i) {
+            for (int32_t c = 0; c < he.rank; ++c) {
+                const float v = he.B_pt[(size_t) i * (size_t) he.rank + (size_t) c];
+                sp.B_ggml[(size_t) c * (size_t) n_embd + (size_t) i] = v;
+                sp.B_t_ggml[(size_t) i * (size_t) he.rank + (size_t) c] = v;
+            }
+        }
+        const int32_t idx = (int32_t) specs.size();
+        specs.emplace_back(std::move(sp));
+        return idx;
+    };
+
+    int32_t n_layers_active = 0;
+    int32_t max_rank        = 0;
+    for (int32_t il = 0; il < n_layer; ++il) {
+        const layer_host & lh = per_layer[(size_t) il];
+        std::vector<std::pair<const host_entry *, int32_t>> existing;
+
+        const int32_t i_attn = add_or_reuse(il, lh.attn, "attn", existing);
+        if (i_attn >= 0) existing.emplace_back(&lh.attn, i_attn);
+        const int32_t i_moe = add_or_reuse(il, lh.ffn_moe, "ffn_moe", existing);
+        if (i_moe >= 0) existing.emplace_back(&lh.ffn_moe, i_moe);
+        const int32_t i_sh = add_or_reuse(il, lh.ffn_shexp, "ffn_sh", existing);
+        if (i_sh >= 0) existing.emplace_back(&lh.ffn_shexp, i_sh);
+
+        refs[(size_t) il].attn_idx      = i_attn;
+        refs[(size_t) il].ffn_moe_idx   = i_moe;
+        refs[(size_t) il].ffn_shexp_idx = i_sh;
+        refs[(size_t) il].ffn_shared    = (i_moe >= 0 && (i_sh < 0 || i_sh == i_moe)) ||
+                                          (i_moe < 0 && i_sh >= 0);
+
+        if (i_attn >= 0 || i_moe >= 0 || i_sh >= 0) {
+            n_layers_active++;
+            if (i_attn >= 0) max_rank = std::max(max_rank, specs[(size_t) i_attn].rank);
+            if (i_moe  >= 0) max_rank = std::max(max_rank, specs[(size_t) i_moe].rank);
+            if (i_sh   >= 0) max_rank = std::max(max_rank, specs[(size_t) i_sh].rank);
+        }
+    }
+
+    if (specs.empty()) {
+        return true;
+    }
+
+    std::map<ggml_backend_buffer_type_t, std::vector<size_t>> by_buft;
+    for (size_t si = 0; si < specs.size(); ++si) {
+        ggml_backend_buffer_type_t buft = select_buft(specs[si].layer);
+        if (!buft) {
+            throw std::runtime_error("residual-proj: select_buft returned null");
+        }
+        by_buft[buft].push_back(si);
+    }
+
+    size_t total_bytes = 0;
+    for (const auto & kv : by_buft) {
+        ggml_backend_buffer_type_t buft = kv.first;
+        const auto & idxs = kv.second;
+
+        ggml_init_params init_params = {
+            /* .mem_size   = */ ggml_tensor_overhead() * idxs.size() * 2u + 4096u,
+            /* .mem_buffer = */ nullptr,
+            /* .no_alloc   = */ true,
+        };
+        ggml_context * ctx = ggml_init(init_params);
+        if (!ctx) {
+            throw std::runtime_error("residual-proj: ggml_init failed");
+        }
+        ctxs_.push_back(ctx);
+
+        for (size_t si : idxs) {
+            unique_pair_spec & sp = specs[si];
+            sp.t_B   = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_embd, sp.rank);
+            sp.t_B_t = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, sp.rank, n_embd);
+            ggml_format_name(sp.t_B,   "rproj.L%d.%s.B",   sp.layer, sp.tag.c_str());
+            ggml_format_name(sp.t_B_t, "rproj.L%d.%s.B_t", sp.layer, sp.tag.c_str());
+        }
+
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
+        if (!buf) {
+            throw std::runtime_error(format("residual-proj: failed to allocate buffer on '%s'",
+                    ggml_backend_buft_name(buft)));
+        }
+        ggml_backend_buffer_set_usage(buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+        bufs_.push_back(buf);
+        total_bytes += ggml_backend_buffer_get_size(buf);
+
+        for (size_t si : idxs) {
+            unique_pair_spec & sp = specs[si];
+            ggml_backend_tensor_set(sp.t_B,   sp.B_ggml.data(),   0, ggml_nbytes(sp.t_B));
+            ggml_backend_tensor_set(sp.t_B_t, sp.B_t_ggml.data(), 0, ggml_nbytes(sp.t_B_t));
+        }
+    }
+
+    layers_.assign((size_t) n_layer, llama_residual_proj_layer{});
+    auto fill_entry = [&](int32_t si, llama_residual_proj_entry & dst) {
+        if (si < 0) return;
+        const unique_pair_spec & sp = specs[(size_t) si];
+        dst.B        = sp.t_B;
+        dst.B_t      = sp.t_B_t;
+        dst.strength = sp.strength;
+        dst.rank     = sp.rank;
+    };
+    for (int32_t il = 0; il < n_layer; ++il) {
+        fill_entry(refs[(size_t) il].attn_idx,      layers_[(size_t) il].attn);
+        fill_entry(refs[(size_t) il].ffn_moe_idx,   layers_[(size_t) il].ffn_moe);
+        fill_entry(refs[(size_t) il].ffn_shexp_idx, layers_[(size_t) il].ffn_shexp);
+        layers_[(size_t) il].ffn_shared = refs[(size_t) il].ffn_shared;
+    }
+
+    active_          = true;
+    scale_.store(scale, std::memory_order_release);
+    n_embd_          = n_embd;
+    n_layers_active_ = n_layers_active;
+    max_rank_        = max_rank;
+    n_unique_pairs_  = (int32_t) specs.size();
+    total_bytes_     = total_bytes;
+
+    LLAMA_LOG_INFO("[residual-proj] loaded live specs: layers=%d/%d max_rank=%d unique_pairs=%d bufs=%zu bytes=%.2f KiB scale=%.3f\n",
+            n_layers_active_, n_layer, max_rank_, n_unique_pairs_,
+            bufs_.size(), (double) total_bytes_ / 1024.0, (double) scale);
+
+    return true;
+}
+
+std::vector<llama_residual_proj_layer_info> llama_residual_proj::layer_summary() const {
+    std::vector<llama_residual_proj_layer_info> out;
+    if (!active_) {
+        return out;
+    }
+    for (int32_t il = 0; il < (int32_t) layers_.size(); ++il) {
+        const auto & lp = layers_[(size_t) il];
+        const auto & ffn = lp.ffn_moe.B ? lp.ffn_moe : lp.ffn_shexp;
+        if (lp.attn.B || ffn.B) {
+            llama_residual_proj_layer_info info;
+            info.layer         = il;
+            info.attn_rank     = lp.attn.B ? lp.attn.rank : 0;
+            info.attn_strength = lp.attn.B ? lp.attn.strength : 0.0f;
+            info.ffn_rank      = ffn.B ? ffn.rank : 0;
+            info.ffn_strength  = ffn.B ? ffn.strength : 0.0f;
+            out.push_back(info);
+        }
+    }
+    return out;
 }
 
 const llama_residual_proj_layer * llama_residual_proj::layer(int32_t il) const {

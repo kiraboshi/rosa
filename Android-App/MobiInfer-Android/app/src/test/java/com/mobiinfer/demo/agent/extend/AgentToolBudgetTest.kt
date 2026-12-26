@@ -105,7 +105,7 @@ class AgentToolBudgetTest {
         println("With every group loaded: $fullCost characters over ${full.size} tools ($labCost for neurons)")
         assertTrue(
             "with every group loaded the agent's tools and prompt come to $fullCost characters over ${full.size} tools:\n" + table(full),
-            labCost in 1..1_800,
+            labCost in 1..2_400,
         )
     }
 

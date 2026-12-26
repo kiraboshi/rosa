@@ -1889,6 +1889,27 @@ class LlamaEngine private constructor(
         }
     }
 
+    /**
+     * Unified Neuron Laboratory JSON bridge backed by `server_lab_execute()`.
+     * Note: `op == "reset"` runs out-of-band on [Dispatchers.IO] so an emergency hard reset
+     * preempts any in-flight ablated generation without waiting on [llamaDispatcher].
+     */
+    internal suspend fun runNeuronLabJson(session: Long, op: String, payloadJson: String = "{}"): String {
+        val bytes = payloadJson.toByteArray(Charsets.UTF_8)
+        if (op == "reset") {
+            return withContext(Dispatchers.IO) {
+                check(nativeLoaded) { "unavailable" }
+                NeuronProbe.nativeLabJson(session, op, bytes).toString(Charsets.UTF_8)
+            }
+        }
+        check(isReady) { "busy" }
+        return withContext(llamaDispatcher) {
+            check(nativeLoaded && !_nativeCallTimedOut && isReady &&
+                session != 0L && NeuronProbe.session() == session) { "unavailable" }
+            NeuronProbe.nativeLabJson(session, op, bytes).toString(Charsets.UTF_8)
+        }
+    }
+
     @Volatile
     private var _cancelGeneration = false
 

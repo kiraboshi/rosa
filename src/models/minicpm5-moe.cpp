@@ -273,6 +273,15 @@ llama_model_minicpm5_moe::graph::graph(const llama_model & model, const llm_grap
             cb(cur, "attn_out_gated", il);
 
             cur = build_lora_mm(model.layers[il].wo, cur, model.layers[il].wo_s);
+            if (neuron_lab) {
+                cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_ATTN_OUT);
+            }
+            if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_attn_out &&
+                neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+                (size_t) il < res->t_lab_attn_out.size()) {
+                res->t_lab_attn_out[(size_t) il] = cur;
+                ggml_build_forward_expand(gf, cur);
+            }
             if (params.residual_proj && params.residual_proj_scale != 0.0f) {
                 cur = params.residual_proj->apply_attn(ctx0, cur, il, params.residual_proj_scale);
             }
@@ -285,6 +294,7 @@ llama_model_minicpm5_moe::graph::graph(const llama_model & model, const llm_grap
         }
 
         ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
+        ffn_inp = build_lab_post_attn(ffn_inp, il);
         cb(ffn_inp, "ffn_inp", il);
 
         cur = build_norm(ffn_inp, model.layers[il].ffn_norm, NULL, LLM_NORM_RMS, il);

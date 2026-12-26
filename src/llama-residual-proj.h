@@ -25,6 +25,24 @@ struct llama_residual_proj_layer {
     bool                      ffn_shared = false; // true when ffn_moe & ffn_shexp share identical (B, strength)
 };
 
+// In-memory specification for live directional ablation / steering via Neuron Lab HTTP API.
+struct llama_residual_proj_spec_entry {
+    int32_t            layer          = 0;
+    int32_t            sublayer       = 2;    // 0 = attn, 1 = ffn, 2 = both
+    float              strength       = 1.0f;
+    int32_t            rank           = 0;
+    std::vector<float> basis_row_major;       // [rank, n_embd] (rank vectors of length n_embd)
+    bool               orthonormalize = true; // modified Gram-Schmidt to enforce B^T B = I
+};
+
+struct llama_residual_proj_layer_info {
+    int32_t layer         = 0;
+    int32_t attn_rank     = 0;
+    float   attn_strength = 0.0f;
+    int32_t ffn_rank      = 0;
+    float   ffn_strength  = 0.0f;
+};
+
 // Runtime low-rank residual projection:
 //   y' = y - (strength * scale) * B @ (B^T @ y)
 // Equivalent to offline output-dimension weight edit W' = (I - s B B^T) W
@@ -50,6 +68,15 @@ public:
             float               scale,
             const std::function<ggml_backend_buffer_type_t(int32_t)> & select_buft);
 
+    // Load per-layer projection bases directly from in-memory direction vectors
+    // (enables live directional ablation & steering over HTTP without disk I/O).
+    bool load_from_specs(
+            const std::vector<llama_residual_proj_spec_entry> & entries,
+            int32_t                                             n_layer,
+            int32_t                                             n_embd,
+            float                                               scale,
+            const std::function<ggml_backend_buffer_type_t(int32_t)> & select_buft);
+
     bool  is_active() const { return active_ && scale_.load(std::memory_order_acquire) != 0.0f; }
     float scale() const     { return scale_.load(std::memory_order_acquire); }
     void  set_scale(float s) { scale_.store(s, std::memory_order_release); }
@@ -58,6 +85,7 @@ public:
     int32_t max_rank() const        { return max_rank_; }
     int32_t n_unique_pairs() const  { return n_unique_pairs_; }
     size_t  total_bytes() const     { return total_bytes_; }
+    std::vector<llama_residual_proj_layer_info> layer_summary() const;
 
     const llama_residual_proj_layer * layer(int32_t il) const;
 

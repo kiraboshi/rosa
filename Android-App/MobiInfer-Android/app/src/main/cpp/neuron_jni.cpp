@@ -162,3 +162,42 @@ Java_com_mobiinfer_demo_monitor_NeuronProbe_nativeLab(
         return nullptr;
     }
 }
+
+// Unified JSON bridge to server_lab_execute() (Logit Lens, MoE router, heads,
+// live directional ablation, causal sweeps, and emergency out-of-band reset).
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_mobiinfer_demo_monitor_NeuronProbe_nativeLabJson(
+        JNIEnv * env, jobject, jlong session, jstring op, jbyteArray payload) {
+    try {
+        if (!op) throw std::runtime_error("invalid_op");
+        const char * op_chars = env->GetStringUTFChars(op, nullptr);
+        std::string op_str = op_chars ? op_chars : "";
+        if (op_chars) env->ReleaseStringUTFChars(op, op_chars);
+
+        const auto capture = mobiinfer::active_capture();
+        if (op_str != "reset" && (!capture || capture->session != session)) {
+            throw std::runtime_error("unavailable");
+        }
+
+        std::string payload_str;
+        if (payload) {
+            const int len = env->GetArrayLength(payload);
+            if (len < 0 || len > 4 * 1024 * 1024) throw std::runtime_error("payload");
+            if (len > 0) {
+                payload_str.resize((size_t) len);
+                env->GetByteArrayRegion(payload, 0, len, reinterpret_cast<jbyte *>(payload_str.data()));
+            }
+        }
+
+        const std::string out = mobiinfer::run_neuron_lab_json(op_str, payload_str);
+        auto result = env->NewByteArray(static_cast<jsize>(out.size()));
+        if (result && !out.empty()) {
+            env->SetByteArrayRegion(result, 0, static_cast<jsize>(out.size()),
+                    reinterpret_cast<const jbyte *>(out.data()));
+        }
+        return result;
+    } catch (const std::exception & e) {
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), e.what());
+        return nullptr;
+    }
+}

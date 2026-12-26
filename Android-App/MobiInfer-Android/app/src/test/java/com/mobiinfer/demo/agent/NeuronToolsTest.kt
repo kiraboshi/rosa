@@ -18,20 +18,30 @@ class NeuronToolsTest {
     private var session = 7L
     private var calls = 0
     private var edits = intArrayOf()
-    private val tools = NeuronTools({ "local-test" }, { session }) { id, prompt, plan ->
-        calls++
-        assertEquals(session, id)
-        assertEquals("a b", prompt)
-        edits = plan
-        if (plan.isEmpty()) {
-            floatArrayOf(1f, 0f, -1f, 2f, 1f, Float.NaN, 1f, 0f, 3f, 0f, -4f, 2f)
-        } else {
-            """{"base":"x","test":"y","distance":0.25,"tokens":[[8,"x",0.5,0.25]],
-               "layers":[[0,0.0],[1,0.125]],"hits":[[-4,-4,0,42]]}""".toByteArray()
-        }
-    }.all
-    private val inspect = tools.first()
-    private val compare = tools.last()
+    private val labOps = mutableListOf<Pair<String, String>>()
+    private val tools = NeuronTools(
+        model = { "local-test" },
+        session = { session },
+        run = { id, prompt, plan ->
+            calls++
+            assertEquals(session, id)
+            assertEquals("a b", prompt)
+            edits = plan
+            if (plan.isEmpty()) {
+                floatArrayOf(1f, 0f, -1f, 2f, 1f, Float.NaN, 1f, 0f, 3f, 0f, -4f, 2f)
+            } else {
+                """{"base":"x","test":"y","distance":0.25,"tokens":[[8,"x",0.5,0.25]],
+                   "layers":[[0,0.0],[1,0.125]],"hits":[[-4,-4,0,42]]}""".toByteArray()
+            }
+        },
+        runJson = { _, op, payload ->
+            labOps += op to payload
+            """{"ok":true,"op":"$op","lab_epoch":1}"""
+        },
+    ).all
+    private val inspect = tools.first { it.name == "inspect_neurons" }
+    private val compare = tools.first { it.name == "compare_neurons" }
+    private val labTool = tools.first { it.name == "neuron_lab" }
     private val prompt = """{"prompt":"a b"}"""
     private val off = """{"layer":1,"slot":0,"index":1,"gain":"off"}"""
     private fun comparison(vararg changes: String) =
@@ -152,5 +162,19 @@ class NeuronToolsTest {
             if (reason == "busy") assertTrue(e!!.message!!.contains("busy"))
             if (reason == "stale") assertTrue(e!!.message!!.contains("changed"))
         }
+    }
+
+    @Test fun unifiedNeuronLabToolDispatchesResearchAndReset() = runBlocking {
+        val probeOut = AgentJson.parseObject(
+            labTool.call("""{"op":"probe","payload":{"prompt":"a b","logit_lens_top_k":5}}"""),
+        )
+        assertEquals(true, probeOut["ok"])
+        assertEquals("probe", labOps.last().first)
+
+        // Hard reset works even when session id is 0 (recovering a stuck runtime).
+        session = 0
+        val resetOut = AgentJson.parseObject(labTool.call("""{"op":"reset"}"""))
+        assertEquals(true, resetOut["ok"])
+        assertEquals("reset", labOps.last().first)
     }
 }

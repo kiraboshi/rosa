@@ -510,6 +510,15 @@ llama_model_qwen4exp::graph::graph(const llama_model & model, const llm_graph_pa
         } else {
             cur = build_layer_attn(inp->get_attn(), mctx_hyb, cur, inp_pos, sections, il);
         }
+        if (neuron_lab) {
+            cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_ATTN_OUT);
+        }
+        if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_attn_out &&
+            neuron_probe->wants_layer(il, (int32_t) n_main) &&
+            (size_t) il < res->t_lab_attn_out.size()) {
+            res->t_lab_attn_out[(size_t) il] = cur;
+            ggml_build_forward_expand(gf, cur);
+        }
         if (params.residual_proj && params.residual_proj_scale != 0.0f) {
             cur = params.residual_proj->apply_attn(ctx0, cur, il, params.residual_proj_scale);
         }
@@ -542,6 +551,17 @@ llama_model_qwen4exp::graph::graph(const llama_model & model, const llm_graph_pa
         cb(cur, "ffn_out", il);
 
         res_hc = build_hc_combine(res_hc, cur, inject, il);
+
+        if (neuron_lab) {
+            res_hc = neuron_lab->apply_site(ctx0, res_hc, il, LLAMA_LAB_SITE_RESIDUAL_POST_FFN);
+        }
+        if (neuron_probe && neuron_probe->enabled &&
+            (neuron_probe->capture_residual || neuron_probe->logit_lens_top_k > 0) &&
+            neuron_probe->wants_layer(il, (int32_t) n_main) &&
+            (size_t) il < res->t_lab_residual.size()) {
+            res->t_lab_residual[(size_t) il] = hc_stream_mean(ctx0, res_hc);
+            ggml_build_forward_expand(gf, res->t_lab_residual[(size_t) il]);
+        }
 
         // "l_last" is the layer output name that build_cvec and imatrix look for
         cb(res_hc, "l_last", il);

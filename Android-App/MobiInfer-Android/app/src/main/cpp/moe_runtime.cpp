@@ -13,6 +13,7 @@
 #include "server-common.h"
 #include "server-context.h"
 #include "server-http.h"
+#include "server-lab.h"
 #include "speculative.h"
 #include "q4-diag.h"
 #include "chat.h"
@@ -3537,11 +3538,45 @@ int MoeRuntime::rebindLocalApi(const std::string & bind_host, int port, const st
         return res;
     };
 
+    auto wrap_lab_handler = [this, wrap_handler](
+                                const server_http_context::handler_t & handler,
+                                const char * method,
+                                const char * route_path,
+                                bool mutates_slots) -> server_http_context::handler_t {
+        auto base = wrap_handler(handler, method, route_path, /*require_auth=*/true, /*track_telemetry=*/true);
+        if (!mutates_slots) {
+            return base;
+        }
+        return [this, base](const server_http_req & req) -> server_http_res_ptr {
+            impl->api_active_requests.fetch_add(1, std::memory_order_acq_rel);
+            impl->slot_external_seq.fetch_add(1, std::memory_order_acq_rel);
+            struct LabSlotGuard {
+                std::atomic<int> * active;
+                std::atomic<uint64_t> * seq;
+                ~LabSlotGuard() {
+                    seq->fetch_add(1, std::memory_order_acq_rel);
+                    active->fetch_sub(1, std::memory_order_acq_rel);
+                }
+            } guard{&impl->api_active_requests, &impl->slot_external_seq};
+            return base(req);
+        };
+    };
+
     http->get("/health", wrap_handler(routes_ptr->get_health, "GET", "/health", /*require_auth=*/false, /*track_telemetry=*/false));
     http->get("/v1/models", wrap_handler(routes_ptr->get_models, "GET", "/v1/models", /*require_auth=*/true, /*track_telemetry=*/true));
     http->get("/v1/status", wrap_handler(status_handler, "GET", "/v1/status", /*require_auth=*/true, /*track_telemetry=*/false));
     http->post("/v1/internal/vision/prewarm", prewarm_vision_handler);
     http->post("/v1/chat/completions", wrap_chat_handler(routes_ptr->post_chat_completions, "/v1/chat/completions"));
+
+    // Neuron Laboratory & live ablation research API
+    http->get ("/v1/lab/info",          wrap_lab_handler(routes_ptr->get_lab_info,           "GET",  "/v1/lab/info",          false));
+    http->get ("/v1/lab/state",         wrap_lab_handler(routes_ptr->get_lab_state,          "GET",  "/v1/lab/state",         false));
+    http->post("/v1/lab/interventions", wrap_lab_handler(routes_ptr->post_lab_interventions, "POST", "/v1/lab/interventions", true));
+    http->post("/v1/lab/directions",    wrap_lab_handler(routes_ptr->post_lab_directions,    "POST", "/v1/lab/directions",    true));
+    http->post("/v1/lab/probe",         wrap_lab_handler(routes_ptr->post_lab_probe,         "POST", "/v1/lab/probe",         true));
+    http->post("/v1/lab/compare",       wrap_lab_handler(routes_ptr->post_lab_compare,       "POST", "/v1/lab/compare",       true));
+    http->post("/v1/lab/sweep",         wrap_lab_handler(routes_ptr->post_lab_sweep,         "POST", "/v1/lab/sweep",         true));
+    http->post("/v1/lab/reset",         wrap_lab_handler(routes_ptr->post_lab_reset,         "POST", "/v1/lab/reset",         true));
     http->is_ready.store(true);
     if (!http->start()) {
         impl->api_routes.reset();
@@ -3661,6 +3696,42 @@ void MoeRuntime::runWhenIdle(std::function<void(llama_context *)> callback) {
     if (!result) throw std::runtime_error("unavailable");
     if (result->error) std::rethrow_exception(result->error);
     if (!result->ran) throw std::runtime_error("busy");
+}
+
+std::string MoeRuntime::runLabJson(const std::string & op, const std::string & payload_json) {
+    if (!impl->server || !impl->worker.joinable() || impl->is_cancelled_or_failed()) {
+        throw std::runtime_error("unavailable");
+    }
+    server_lab_op lab_op = SERVER_LAB_OP_INFO;
+    if (!server_lab_op_from_name(op, lab_op)) {
+        throw std::runtime_error("invalid_op");
+    }
+    nlohmann::ordered_json payload = nlohmann::ordered_json::object();
+    if (!payload_json.empty()) {
+        payload = nlohmann::ordered_json::parse(payload_json);
+    }
+    const bool is_reset = (lab_op == SERVER_LAB_OP_RESET);
+    const bool high_prio = is_reset || lab_op == SERVER_LAB_OP_INFO || lab_op == SERVER_LAB_OP_GET_STATE;
+    if (is_reset) {
+        impl->server->request_lab_abort();
+    }
+
+    auto reader = impl->server->get_response_reader();
+    server_task task(SERVER_TASK_TYPE_LAB_OP);
+    task.id          = reader.get_new_id();
+    task.lab.op      = (int32_t) lab_op;
+    task.lab.payload = std::move(payload);
+    reader.post_task(std::move(task), high_prio);
+
+    auto response = reader.next([this] { return impl->is_cancelled_or_failed(); });
+    auto * result = dynamic_cast<server_task_result_lab *>(response.get());
+    if (!result) {
+        throw std::runtime_error("unavailable");
+    }
+    if (!result->ok) {
+        throw std::runtime_error(result->error_msg.empty() ? "lab_failed" : result->error_msg);
+    }
+    return safe_json_to_str(result->body);
 }
 
 bool MoeRuntime::setResidualProjection(const std::string & path, float scale) {

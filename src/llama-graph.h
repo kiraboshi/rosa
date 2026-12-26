@@ -26,6 +26,8 @@ struct llama_moe_routed_views;
 struct llama_memory_context_i;
 class llama_moe_slot_runtime;
 class llama_residual_proj;
+class llama_neuron_lab;
+struct llama_neuron_probe_config;
 
 class llama_kv_cache_context;
 class llama_kv_cache_dsa_context;
@@ -675,6 +677,10 @@ struct llm_graph_params {
     uint64_t residual_proj_generation = 0;
     float    residual_proj_scale = 0.0f;
     std::shared_ptr<const llama_residual_proj> residual_proj;
+    uint64_t neuron_lab_generation = 0;
+    std::shared_ptr<const llama_neuron_lab>    neuron_lab;
+    uint64_t neuron_probe_generation = 0;
+    const llama_neuron_probe_config *          neuron_probe = nullptr;
     const llama_cross            * cross;
 
     // target aux LM-head rows (see llm_graph_input_aux): extra rows concatenated to the verify
@@ -838,6 +844,8 @@ struct llm_graph_params {
             moe_dsp_fastpath_generation == other.moe_dsp_fastpath_generation &&
             residual_proj_generation == other.residual_proj_generation &&
             residual_proj_scale == other.residual_proj_scale &&
+            neuron_lab_generation == other.neuron_lab_generation &&
+            neuron_probe_generation == other.neuron_probe_generation &&
             aux_rows == other.aux_rows &&
             aux_hidden == other.aux_hidden &&
             aux_n_seq_max == other.aux_n_seq_max &&
@@ -918,6 +926,7 @@ public:
 
     void reset();
     bool has_residual_proj() const { return params.residual_proj != nullptr; }
+    bool has_neuron_lab() const    { return params.neuron_lab != nullptr; }
 
     void set_inputs(const llama_ubatch * ubatch);
     void set_outputs(const llm_graph_params & params);
@@ -960,6 +969,15 @@ public:
 
     std::vector<ggml_tensor *> t_layer_inp;
     std::vector<ggml_tensor *> t_qsa_topk;
+
+    // Neuron Laboratory probe capture tensors (only populated when neuron_probe->enabled)
+    std::vector<ggml_tensor *> t_lab_residual;
+    std::vector<ggml_tensor *> t_lab_attn_out;
+    std::vector<ggml_tensor *> t_lab_ffn_out;
+    std::vector<ggml_tensor *> t_lab_ffn_hidden;
+    std::vector<ggml_tensor *> t_lab_moe_probs;
+    std::vector<ggml_tensor *> t_lab_moe_topk;
+    std::vector<ggml_tensor *> t_lab_moe_weights;
 
     std::map<llama_seq_id, ggml_tensor *> t_sampled_logits;
     std::map<llama_seq_id, ggml_tensor *> t_candidates;
@@ -1066,6 +1084,8 @@ struct llm_graph_context {
     int                            moe_prefill_pf_all_rows;
     int                            moe_prefill_pf_topk;
     const llama_cross            * cross;
+    const llama_neuron_lab       * neuron_lab;
+    const llama_neuron_probe_config * neuron_probe;
 
     std::map<llama_seq_id, llama_sampler *> samplers;
 
@@ -1096,6 +1116,11 @@ struct llm_graph_context {
     //
 
     ggml_tensor * build_cvec(
+             ggml_tensor * cur,
+                     int   il) const;
+
+    // Neuron Laboratory post-attention residual hook (zero-op when inactive)
+    ggml_tensor * build_lab_post_attn(
              ggml_tensor * cur,
                      int   il) const;
 

@@ -15,6 +15,8 @@ add_library(${TARGET} STATIC
     server-common.h
     server-context.cpp
     server-context.h
+    server-lab.cpp
+    server-lab.h
     q4-rs-probe.cpp
     q4-rs-probe.h
     q4-sha256.h
@@ -79,7 +81,8 @@ target_include_directories(${TARGET_VOXCPM2} PRIVATE ${CMAKE_SOURCE_DIR}/vendor/
 target_include_directories(${TARGET_VOXCPM2} PRIVATE ${CMAKE_SOURCE_DIR}/vendor)
 
 option(LLAMA_BUILD_ANDROID_SERVER "Build the Android loopback OpenAI-compatible llama-server" OFF)
-if(ANDROID AND LLAMA_BUILD_ANDROID_SERVER)
+option(LLAMA_BUILD_LAB_SERVER     "Build the OpenAI + Neuron Laboratory HTTP server (CPU/GPU/Android)" OFF)
+if((ANDROID AND LLAMA_BUILD_ANDROID_SERVER) OR LLAMA_BUILD_LAB_SERVER)
     add_executable(llama-server server-android.cpp server-http.cpp)
     target_compile_definitions(llama-server PRIVATE LLAMA_HTTP_NO_UI)
     target_include_directories(llama-server PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -1,4 +1,5 @@
 #include "models.h"
+#include "../llama-residual-proj.h"
 
 void llama_model_llama::load_arch_hparams(llama_model_loader & ml) {
     uint32_t n_vocab = 0;
@@ -169,6 +170,9 @@ llama_model_llama::graph<embed>::graph(const llama_model & model, const llm_grap
             cur = build_attn(inp_attn,
                     model.layers[il].wo, model.layers[il].wo_b, model.layers[il].wo_s,
                     Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
+            if (params.residual_proj && params.residual_proj_scale != 0.0f) {
+                cur = params.residual_proj->apply_attn(ctx0, cur, il, params.residual_proj_scale);
+            }
             cb(cur, "attn_out", il);
         }
         if (il == n_layer - 1 && inp_out_ids) {
@@ -176,6 +180,7 @@ llama_model_llama::graph<embed>::graph(const llama_model & model, const llm_grap
             inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
         }
         ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
+        ffn_inp = build_lab_post_attn(ffn_inp, il);
         cb(ffn_inp, "ffn_inp", il);
 
         // feed-forward network (non-MoE)
@@ -216,6 +221,9 @@ llama_model_llama::graph<embed>::graph(const llama_model & model, const llm_grap
                     model.layers[il].ffn_gate_exps_s,
                     model.layers[il].ffn_down_exps_s);
             cb(cur, "ffn_moe_out", il);
+        }
+        if (params.residual_proj && params.residual_proj_scale != 0.0f) {
+            cur = params.residual_proj->apply_ffn(ctx0, cur, il, params.residual_proj_scale);
         }
         cur = ggml_add(ctx0, cur, ffn_inp);
         cb(cur, "ffn_out", il);

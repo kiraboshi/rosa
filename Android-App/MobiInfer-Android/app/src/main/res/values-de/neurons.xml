@@ -47,4 +47,11 @@
     <string name="lab_hits">Aktivierungen · vor → nach jedem Eingriff</string>
     <string name="lab_expert">Experte %1$d</string>
     <string name="lab_layers">Änderung je Schicht · RMS-Differenz</string>
+    <string name="lab_logit_lens">Logit-Linse</string>
+    <string name="lab_layer_sweep">Schicht-Sweep</string>
+    <string name="lab_hard_reset">Zurücksetzen</string>
+    <string name="lab_logit_lens_heading">Logit-Linse · Schichtvorhersagen</string>
+    <string name="lab_moe_router_heading">MoE-Router · gewählte Experten</string>
+    <string name="lab_sweep_heading">Kausaler Sweep · Ziel %1$s</string>
+    <string name="lab_reset_done">Laborstatus und Caches zurückgesetzt.</string>
 </resources>

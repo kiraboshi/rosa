@@ -255,9 +255,28 @@ ggml_tensor * llama_model_dory2::graph::build_layer(
         }
     }
     switch (model.pattern[model.physical[il]]) {
-        case '-':
-            cur = build_lora_mm(l.ffn_down, ggml_sqr(ctx0, ggml_relu(ctx0, build_lora_mm(l.ffn_up, cur))));
-            break;
+        case '-': {
+            cur = ggml_sqr(ctx0, ggml_relu(ctx0, build_lora_mm(l.ffn_up, cur)));
+            if (neuron_lab) {
+                cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_FFN_HIDDEN);
+            }
+            if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_ffn_hidden &&
+                neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+                (size_t) il < res->t_lab_ffn_hidden.size()) {
+                res->t_lab_ffn_hidden[(size_t) il] = cur;
+                ggml_build_forward_expand(gf, cur);
+            }
+            cur = build_lora_mm(l.ffn_down, cur);
+            if (neuron_lab) {
+                cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_FFN_OUT);
+            }
+            if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_ffn_out &&
+                neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+                (size_t) il < res->t_lab_ffn_out.size()) {
+                res->t_lab_ffn_out[(size_t) il] = cur;
+                ggml_build_forward_expand(gf, cur);
+            }
+        } break;
         case '*': {
             auto qkv = build_qkv(l, cur, hparams.n_embd_head_k(), hparams.n_head(il), hparams.n_head_kv(il), il);
             cur = build_attn(inp->get_attn(), l.wo, nullptr, nullptr, qkv.q, qkv.k, qkv.v, nullptr, nullptr, nullptr,
@@ -265,12 +284,22 @@ ggml_tensor * llama_model_dory2::graph::build_layer(
         } break;
         case 'M':
             cur = build_gdp(inp->get_recr(), cur, il);
+            if (neuron_lab) {
+                cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_ATTN_OUT);
+            }
+            if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_attn_out &&
+                neuron_probe->wants_layer(il, (int32_t) n_layer) &&
+                (size_t) il < res->t_lab_attn_out.size()) {
+                res->t_lab_attn_out[(size_t) il] = cur;
+                ggml_build_forward_expand(gf, cur);
+            }
             break;
     }
     if (gate) {
         cur = ggml_mul(ctx0, cur, gate);
     }
     cur = ggml_add(ctx0, residual, cur);
+    cur = build_cvec(cur, il);
     cb(cur, "l_out", il);
     return cur;
 }

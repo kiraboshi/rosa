@@ -7,6 +7,7 @@
 #include <charconv>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -147,5 +148,6 @@ private:
 // Bind only the main context, never a speculative draft or vision encoder.
 void attach_neuron_capture(llama_context * ctx);
 void with_neuron_lab(std::function<void(llama_context *)> run);
+std::string run_neuron_lab_json(const std::string & op, const std::string & payload_json);
 
 } // namespace mobiinfer

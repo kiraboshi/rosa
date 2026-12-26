@@ -13,6 +13,7 @@ internal class NeuronTools(
     private val model: () -> String?,
     private val session: () -> Long,
     private val run: suspend (Long, String, IntArray) -> Any,
+    private val runJson: (suspend (Long, String, String) -> String)? = null,
 ) {
     private val inspect = AgentTool(
         name = "inspect_neurons",
@@ -96,7 +97,42 @@ internal class NeuronTools(
         }
     }
 
-    val all = listOf(inspect, compare)
+    private val lab = AgentTool(
+        name = "neuron_lab",
+        label = "Neuron lab",
+        description = "Unified local lab: info, state, probe (Logit Lens, MoE router), compare (KL/head/expert/direction diff), sweep, interventions, directions, or reset.",
+        parameters = """{"type":"object","required":["op"],"additionalProperties":false,"properties":{
+            "op":{"type":"string","enum":["info","state","probe","compare","sweep","interventions","directions","reset"]},
+            "payload":{"type":"object"}}}""",
+        executionMode = ToolExecutionMode.SEQUENTIAL,
+    ) {
+        val op = args.string("op")
+        val payload = args["payload"]?.let { AgentJson.write(it) } ?: "{}"
+        val runner = runJson ?: throw AgentArgError("Unified neuron_lab bridge is unavailable in this runtime")
+        try {
+            if (op != "reset") {
+                model() ?: error("unavailable")
+            }
+            val id = session()
+            if (op != "reset" && id == 0L) error("unavailable")
+            val raw = runner(id, op, payload)
+            AgentToolResult.text(raw)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AgentArgError) {
+            throw e
+        } catch (_: UnsatisfiedLinkError) {
+            throw AgentArgError("This native engine lacks Neuron Laboratory support")
+        } catch (e: Exception) {
+            throw AgentArgError(when (e.message) {
+                "unavailable" -> "Load a supported local model with Neuron Laboratory enabled"
+                "busy" -> "Local model is busy. Wait until inference finishes or call neuron_lab with op=reset."
+                else -> e.message ?: "The local model could not complete this lab operation"
+            })
+        }
+    }
+
+    val all = listOf(inspect, compare, lab)
 
     private suspend fun ToolCallContext.experiment(
         changes: List<Pair<NeuronTarget, Gain>>,
