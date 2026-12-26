@@ -793,15 +793,11 @@ ggml_backend_buffer_t ggml_backend_dev_buffer_from_host_ptr(ggml_backend_dev_t d
 
 bool ggml_backend_dev_supports_op(ggml_backend_dev_t device, const struct ggml_tensor * op) {
     GGML_ASSERT(device);
-    // Limit rectangular GDN (S_k != S_v, e.g. Dory 2.0 Gated DeltaProduct) to backends
-    // that explicitly implement rectangular state [S_k, S_v]. Square GDN (S_k == S_v)
-    // continues to route to Hexagon HTP and all other backends normally.
+    // Only the CPU kernel implements rectangular GDN state [S_k, S_v].
+    // Accelerators still index the state as [S_v, S_v].
     if (op->op == GGML_OP_GATED_DELTA_NET && op->src[0] != NULL && op->src[2] != NULL &&
-            op->src[0]->ne[0] != op->src[2]->ne[0] && device->reg != NULL) {
-        const char * name = ggml_backend_reg_name(device->reg);
-        if (strcmp(name, "CPU") != 0 && strcmp(name, "CUDA") != 0 && strcmp(name, "MTL") != 0) {
-            return false;
-        }
+            op->src[0]->ne[0] != op->src[2]->ne[0] && ggml_backend_dev_type(device) != GGML_BACKEND_DEVICE_TYPE_CPU) {
+        return false;
     }
     return device->iface.supports_op(device, op);
 }
