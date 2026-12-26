@@ -249,10 +249,12 @@ class AgentChatHostTest {
 
     @Test
     fun whileTheAgentWorksInAnotherConversationTheTextWaitsForIt() {
-        makeHost(quick())
+        makeHost(slowStart())
         assertTrue(runtime.start(emptyList(), userMessage("elsewhere"), "chat-2"))
+        awaitToolRunning()
 
         assertEquals(AgentChatHost.Result.Queued, host.send("mine"))
+        gate.complete(Unit)
         assertEquals("chat-2", runToEnd().sessionId)
         // Nothing was started or kept for the assistant meanwhile.
         assertTrue(store.threads.isEmpty())
