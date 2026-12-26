@@ -9324,6 +9324,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q8_0, GGML_TYPE_F32, 3072, n, 256, {1, 1}, {1, 1}));
     }
 
+    // Check column strides and the short-prompt boundaries against the CPU.
+    for (auto type : {GGML_TYPE_Q5_K, GGML_TYPE_Q4_K, GGML_TYPE_IQ4_XS, GGML_TYPE_IQ3_XXS, GGML_TYPE_Q8_0, GGML_TYPE_BF16}) {
+        for (int n : {8, 9, 11, 21, 32, 33}) {
+            test_cases.emplace_back(new test_mul_mat(type, GGML_TYPE_F32, 288, n, 3072, {1, 1}, {1, 1}));
+        }
+    }
+
     // Dory uses three Householder steps per token and a 64 x 32 recurrent state.
     test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 96, 64, 3, 1, 1, false, false, 1, 32));
     test_cases.emplace_back(new test_gated_delta_net(GGML_TYPE_F32, 8, 64, 90, 2, 1, false, true, 4, 32));

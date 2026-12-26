@@ -263,6 +263,7 @@ class ModelManagerActivity : AppCompatActivity() {
         setupElasticResize()
         setupDmaPacing()
         setupContextSize()
+        setupDoryLoops()
         setupSamplingTemperature()
         setupKvSnapshots()
         setupBackgroundRun()
@@ -2297,6 +2298,22 @@ class ModelManagerActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupDoryLoops() {
+        val group = findViewById<MaterialButtonToggleGroup>(R.id.dory_loop_choices)
+        // Preferences remain authoritative when Android recreates the activity.
+        group.isSaveEnabled = false
+        for (index in 0 until group.childCount) {
+            group.getChildAt(index).isSaveEnabled = false
+        }
+        group.check(group.getChildAt(ModelPrefsStore.getDory2NumLoops(this) - 1).id)
+        group.addOnButtonCheckedListener { _, checkedId, checked ->
+            if (checked) {
+                val loops = group.indexOfChild(group.findViewById<View>(checkedId)) + 1
+                ModelPrefsStore.setDory2NumLoops(this, loops)
+            }
+        }
+    }
+
     private fun setupContextSize() {
         val slider = findViewById<Slider>(R.id.slider_context_size)
         val valueView = findViewById<TextView>(R.id.tv_context_size_value)
@@ -3114,6 +3131,7 @@ class ModelManagerActivity : AppCompatActivity() {
         val isHexagonNpu = LlamaEngine.isBackendProbed() &&
             LlamaEngine.getActiveBackend().isHexagonNpu
         val selectedModel = LlamaEngine.getSelectedModel(this)
+        findViewById<View>(R.id.row_dory_loops).isVisible = selectedModel.isLoopedRecurrent
         val isMoe = isHexagonNpu &&
             selectedModel.expertsDirectory != null
         val elasticOn = LlamaEngine.isElasticResizeEnabled(this)
