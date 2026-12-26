@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.mobiinfer.demo", appContext.packageName)
+        assertEquals("digital.xingxing.rosa", appContext.packageName)
     }
 }

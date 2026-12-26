@@ -8,8 +8,8 @@ class AccessStateTest {
     @Test
     fun theGrantOnlyAdbCanGiveIsWrittenOutReadyToType() {
         assertEquals(
-            "adb shell pm grant com.mobiinfer.demo.fork android.permission.WRITE_SECURE_SETTINGS",
-            AccessState.grantCommand("com.mobiinfer.demo.fork", "android.permission.WRITE_SECURE_SETTINGS"),
+            "adb shell pm grant digital.xingxing.rosa android.permission.WRITE_SECURE_SETTINGS",
+            AccessState.grantCommand("digital.xingxing.rosa", "android.permission.WRITE_SECURE_SETTINGS"),
         )
     }
 

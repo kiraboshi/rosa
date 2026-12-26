@@ -46,7 +46,7 @@ class TrustDeviceToolsTest {
             "abc_alert_dialog_material",
             "media_projection_running_2",
             "app-debug.apk",
-            "com.mobiinfer.demo.fork",
+            "digital.xingxing.rosa",
             "screen_brightness",
             // Long, with digits, but words: a slug is not a key.
             "no-prefix-at-all-but-long-and-mixed-with-digits-1234567890",

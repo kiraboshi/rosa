@@ -195,7 +195,7 @@ class ControlServerTest {
     @Test
     fun aFaultInTheAppIsNotToldWhole() {
         val server = server()
-        backend.reply = { throw IllegalStateException("could not read /data/user/0/com.mobiinfer.demo.fork/files/secret") }
+        backend.reply = { throw IllegalStateException("could not read /data/user/0/digital.xingxing.rosa/files/secret") }
         val reply = send(server.boundPort, request("GET", "/v1/state", server.boundPort))!!
         assertEquals(500, reply.status)
         assertEquals("""{"error":{"code":"internal","message":"The request could not be answered."}}""", reply.body)

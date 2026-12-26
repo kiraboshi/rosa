@@ -272,7 +272,7 @@ class TargetingTest {
         var under: List<Node> = emptyList()
 
         override val shortId: String? get() = id
-        override val fullId: String? get() = id?.let { "com.mobiinfer.demo.fork:id/$it" }
+        override val fullId: String? get() = id?.let { "digital.xingxing.rosa:id/$it" }
         override val text: String? get() = shownText
         override val description: String? get() = said
         override val kind: String = "Node"
@@ -314,7 +314,7 @@ class TargetingTest {
     @Test
     fun somethingIsFoundByItsIdWholeOrShort() {
         assertEquals(send, Targeting.find(listOf(screen), "btn_send", null))
-        assertEquals(send, Targeting.find(listOf(screen), "com.mobiinfer.demo.fork:id/btn_send", null))
+        assertEquals(send, Targeting.find(listOf(screen), "digital.xingxing.rosa:id/btn_send", null))
         assertEquals(title, Targeting.find(listOf(screen), "TITLE", null))
         assertNull(Targeting.find(listOf(screen), "nope", null))
     }

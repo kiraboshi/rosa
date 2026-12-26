@@ -393,7 +393,7 @@ object ShareIntentParser {
         streamUri: String? = null,
         streamDisplayName: String? = null,
         sharedText: String? = null,
-        appPackageName: String = "com.mobiinfer.demo"
+        appPackageName: String = "digital.xingxing.rosa"
     ): ShareResult {
         if (action != ACTION_SEND) return ShareResult.Ignored
         if ((flags and FLAG_LAUNCHED_FROM_HISTORY) != 0) return ShareResult.Ignored
@@ -456,7 +456,7 @@ object ShareIntentParser {
         streamMimeTypes: List<String?> = emptyList(),
         streamDisplayNames: List<String?> = emptyList(),
         sharedText: String? = null,
-        appPackageName: String = "com.mobiinfer.demo"
+        appPackageName: String = "digital.xingxing.rosa"
     ): ShareResult {
         if (action != ACTION_SEND_MULTIPLE) return ShareResult.Ignored
         if ((flags and FLAG_LAUNCHED_FROM_HISTORY) != 0) return ShareResult.Ignored

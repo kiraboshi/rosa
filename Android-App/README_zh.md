@@ -2,7 +2,13 @@
 
 [English](README.md) · **中文** · [使用 Rosa](../README_zh.md)
 
-默认构建的应用名称为 **Rosa 智能体**，可与上游 MobiInfer 并存。Kotlin 命名空间和基础应用 ID 仍为 `com.mobiinfer.demo`，安装时使用的应用 ID 为 `com.mobiinfer.demo.fork`。该版本不使用上游自动更新服务。
+默认构建的 **Rosa 智能体** 使用应用 ID `digital.xingxing.rosa`，可与上游 MobiInfer 和旧版 `com.mobiinfer.demo.fork` 并存。聊天记录、设置和已下载的模型保留在旧应用中。为兼容 JNI，Kotlin 命名空间仍为 `com.mobiinfer.demo`。该版本不使用上游自动更新服务。
+
+## 签名发布
+
+[发布页](https://github.com/kiraboshi/rosa/releases)提供适用于 Android 7.0 及以上版本的 ARM64 CPU 安装包，不含 Hexagon、Vulkan 和图像生成功能。将 APK 和 `SHA256SUMS` 放在同一目录，运行 `sha256sum -c SHA256SUMS` 校验文件。调试版和正式版的签名不同，后续更新请使用相同签名的正式版。
+
+维护者发布新版本时，请在 `app/build.gradle.kts` 中递增 `versionCode`，更新 `versionName`，合并到 `main` 后再推送与版本号匹配的标签（例如 `v0.5.12`）。[Core CI](../.github/workflows/regression.yml) 会运行测试、校验 APK、签名并创建发布草稿。请在 GitHub Releases 中核对附件和说明后手动发布。
 
 ## 构建 CPU 调试版
 
