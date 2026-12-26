@@ -61,7 +61,7 @@ class OtaUpdateAndChatExportCoordinatorTest {
         assertFalse("Prior staged export should be deleted", staleExport.exists())
         assertTrue("Unrelated file must remain untouched", unrelated.exists())
         assertTrue(staged.exists())
-        assertTrue(staged.name.startsWith("mobiinfer-chat-"))
+        assertTrue(staged.name.startsWith("rosa-chat-"))
         assertEquals("# Title\n\nHello UTF-8 世界", staged.readText(Charsets.UTF_8))
     }
 

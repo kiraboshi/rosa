@@ -13,7 +13,7 @@ import java.util.Locale
 object LocalApiSnippetBuilder {
 
     const val PLACEHOLDER_API_KEY = "YOUR_API_KEY"
-    const val DEFAULT_NO_AUTH_KEY = "mobiinfer-local"
+    const val DEFAULT_NO_AUTH_KEY = "rosa-local"
     const val DEFAULT_CONTEXT_LIMIT = 8192
     const val DEFAULT_OUTPUT_LIMIT = 8192
     private const val MIN_OUTPUT_LIMIT = 1024
@@ -56,9 +56,9 @@ object LocalApiSnippetBuilder {
         return buildString {
             appendLine("{")
             appendLine("  \"\$schema\": \"https://opencode.ai/config.json\",")
-            appendLine("  \"model\": ${jsonString("mobiinfer/$modelId")},")
+            appendLine("  \"model\": ${jsonString("rosa/$modelId")},")
             appendLine("  \"provider\": {")
-            appendLine("    \"mobiinfer\": {")
+            appendLine("    \"rosa\": {")
             appendLine("      \"name\": \"Rosa Local\",")
             appendLine("      \"npm\": \"@ai-sdk/openai-compatible\",")
             appendLine("      \"options\": {")
@@ -180,7 +180,7 @@ object LocalApiSnippetBuilder {
         }
 
     private fun normalizeModelId(raw: String): String =
-        raw.trim().ifEmpty { "mobiinfer-model" }
+        raw.trim().ifEmpty { "rosa-model" }
 
     private fun resolveApiKeyForJson(spec: ConfigSpec): String =
         if (!spec.authEnabled) {

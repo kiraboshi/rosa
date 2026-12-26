@@ -78,12 +78,12 @@
                                 android:orientation="horizontal">
 
                                 <ImageView
-                                    android:layout_width="32dp"
-                                    android:layout_height="32dp"
+                                    android:layout_width="23dp"
+                                    android:layout_height="23dp"
                                     android:layout_marginEnd="6dp"
                                     android:importantForAccessibility="no"
                                     android:scaleType="centerInside"
-                                    android:src="@mipmap/ic_launcher" />
+                                    android:src="@drawable/ic_rosa" />
 
                                 <TextView
                                     android:id="@+id/tv_title"
@@ -94,14 +94,15 @@
                                     android:maxLines="1"
                                     android:text="@string/app_title"
                                     android:textColor="?attr/colorOnSurface"
-                                    android:textSize="17sp"
+                                    android:fontFamily="serif"
+                                    android:textSize="19sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
 
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="24dp"
-                                android:layout_marginTop="-4dp"
+                                android:layout_marginTop="0dp"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
 
@@ -809,7 +810,7 @@
                 android:layout_marginEnd="10dp"
                 android:importantForAccessibility="no"
                 android:scaleType="centerInside"
-                android:src="@mipmap/ic_launcher" />
+                android:src="@drawable/ic_rosa" />
 
             <LinearLayout
                 android:layout_width="0dp"

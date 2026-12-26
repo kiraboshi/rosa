@@ -119,11 +119,11 @@ class DiagnosticReportBuilderTest {
         assertEquals("24 GB+ tier", DiagnosticReportBuilder.formatRamTier(24L * gib))
 
         assertEquals(
-            "mobiinfer-diagnostics-202612171130.txt",
+            "rosa-diagnostics-202612171130.txt",
             DiagnosticReportBuilder.buildSafeDiagnosticFileName("2026-12-17 11:30")
         )
         assertEquals(
-            "mobiinfer-diagnostics-report.txt",
+            "rosa-diagnostics-report.txt",
             DiagnosticReportBuilder.buildSafeDiagnosticFileName("../bad/path")
         )
     }

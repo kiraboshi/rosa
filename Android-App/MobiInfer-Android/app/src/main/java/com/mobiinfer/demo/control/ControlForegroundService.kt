@@ -136,7 +136,7 @@ class ControlForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher_round)
+            .setSmallIcon(R.drawable.ic_rosa)
             .setContentTitle(getString(R.string.control_notification_title))
             .setContentText(getString(R.string.control_notification_text, "${ControlSettings.BIND_HOST}:$port"))
             .setContentIntent(open)

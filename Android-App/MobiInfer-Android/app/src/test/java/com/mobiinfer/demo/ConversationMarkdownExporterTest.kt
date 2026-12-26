@@ -168,7 +168,7 @@ class ConversationMarkdownExporterTest {
         assertEquals("short markdown", unchanged)
 
         // 4. Safe filename generator strips non-digits and never emits path separators.
-        assertEquals("mobiinfer-chat-202612171100.md", ConversationMarkdownExporter.buildSafeExportFileName("2026-12-17 11:00"))
-        assertEquals("mobiinfer-chat-export.md", ConversationMarkdownExporter.buildSafeExportFileName("../evil/../../"))
+        assertEquals("rosa-chat-202612171100.md", ConversationMarkdownExporter.buildSafeExportFileName("2026-12-17 11:00"))
+        assertEquals("rosa-chat-export.md", ConversationMarkdownExporter.buildSafeExportFileName("../evil/../../"))
     }
 }

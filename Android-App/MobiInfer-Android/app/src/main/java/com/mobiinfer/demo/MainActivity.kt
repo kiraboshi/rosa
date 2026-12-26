@@ -98,7 +98,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -146,7 +145,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnModelSelect: ImageButton
     private lateinit var cardInputBar: View
     private lateinit var appBarLayout: AppBarLayout
-    private lateinit var tvTitle: TextView
     private lateinit var tvTitleModel: TextView
     private lateinit var loadingOverlay: View
     private lateinit var tvLoadingText: TextView
@@ -795,7 +793,6 @@ class MainActivity : AppCompatActivity() {
         btnModelSelect = findViewById(R.id.btn_model_select)
         cardInputBar = findViewById(R.id.card_input_bar)
         appBarLayout = findViewById(R.id.appBarLayout)
-        tvTitle = findViewById(R.id.tv_title)
         tvTitleModel = findViewById(R.id.tv_title_model)
         tvEnginePill = findViewById(R.id.tv_engine_pill)
         tvEnginePill.setOnClickListener { showEngineShade() }
@@ -876,16 +873,6 @@ class MainActivity : AppCompatActivity() {
             MarkdownRenderer.create(this),
             MarkdownRenderer.createStreaming(this)
         )
-        lifecycleScope.launch {
-            combine(
-                LlamaEngine.backendProbedFlow,
-                LlamaEngine.htpLoadRejectedFlow,
-                LlamaEngine.htpProbeCrashedFallbackFlow,
-            ) { _, _, _ -> Unit }.collect {
-                val index = chatAdapter.currentList.indexOfFirst { it is ChatMessage.WelcomeCard }
-                if (index >= 0) chatAdapter.notifyItemChanged(index)
-            }
-        }
         chatAdapter.setOnStopClick {
             engine.cancelGeneration()
             // A draw is not part of the llama stream: without this the stop
@@ -953,14 +940,22 @@ class MainActivity : AppCompatActivity() {
                 else -> {
                     // Pick the image first; the model is loaded only after the
                     // user has chosen a file (see handleSelectedMedia()).
-                    pendingSuggestionImagePrompt = getString(R.string.suggestion_2)
+                    pendingSuggestionImagePrompt = getString(R.string.starter_photo_prompt)
                     triggerVisionPrewarmIfEligible("suggestion_picker_open")
                     getMedia.launch(arrayOf("image/*"))
                 }
             }
         }
 
-        recyclerChat.layoutManager = LinearLayoutManager(this)
+        recyclerChat.layoutManager = object : LinearLayoutManager(this) {
+            override fun measureChildWithMargins(child: View, widthUsed: Int, heightUsed: Int) {
+                // Center short content, but allow scrolling with large type or the keyboard open.
+                if (child.id == R.id.welcome_card) {
+                    child.minimumHeight = (height - paddingTop - paddingBottom).coerceAtLeast(0)
+                }
+                super.measureChildWithMargins(child, widthUsed, heightUsed)
+            }
+        }
         recyclerChat.adapter = chatAdapter
         (recyclerChat.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
         recyclerChat.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -997,7 +992,8 @@ class MainActivity : AppCompatActivity() {
                 recyclerChat.paddingLeft,
                 recyclerChat.paddingTop,
                 recyclerChat.paddingRight,
-                cardInputBar.height
+                // The empty screen fills the space above the composer and needs no transcript scroll buffer.
+                if (chatAdapter.currentList.singleOrNull() is ChatMessage.WelcomeCard) 0 else cardInputBar.height
             )
         }
 
@@ -2084,7 +2080,6 @@ class MainActivity : AppCompatActivity() {
         val model = LlamaEngine.getSelectedModel(applicationContext)
         val isVision = isSelectedModelVisionAvailable(model)
 
-        tvTitle.setText(if (isVision) R.string.app_title else R.string.app_title_text)
         syncSelectedModelUi()
         btnImage.visibility = if (isVision) View.VISIBLE else View.GONE
         btnImage.isEnabled = isVision && etInput.isEnabled
@@ -2122,11 +2117,15 @@ class MainActivity : AppCompatActivity() {
      */
     private fun renderEnginePill() {
         if (!::engine.isInitialized || !::tvEnginePill.isInitialized || !::enginePill.isInitialized) return
-        // With no model on the phone the pill is still the online model's, once a key is saved for it.
+        // The dashboard also shows device support before a model is loaded.
         val onPhone = !LlamaEngine.loadedModelId.isNullOrBlank()
         val online = enginePillReading?.online != null
-        tvEnginePill.visibility = if (onPhone || online) View.VISIBLE else View.GONE
-        if (!onPhone && !online) return
+        tvEnginePill.visibility = View.VISIBLE
+        if (!onPhone && !online) {
+            tvEnginePill.setTextColor(ContextCompat.getColor(this, R.color.on_surface_variant))
+            tvEnginePill.setText(R.string.engine_pill_open)
+            return
+        }
         val decode = engine.decodeMeter.reading()
         val facts = EnginePill.Facts.of(engine.state.value, decode, engine.prefillProgress.value, enginePillReading)
         val line = enginePill.line(facts, SystemClock.uptimeMillis(), ::pillFits)
@@ -5560,7 +5559,6 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         hasDiskVision
                     }
-                    tvTitle.setText(if (effectiveVision) R.string.app_title else R.string.app_title_text)
                     val showImageBtn = effectiveVision && !isImageMode()
                     btnImage.visibility = if (showImageBtn) View.VISIBLE else View.GONE
                     btnImage.isEnabled = showImageBtn && etInput.isEnabled

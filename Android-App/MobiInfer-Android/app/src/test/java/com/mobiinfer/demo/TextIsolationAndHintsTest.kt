@@ -30,6 +30,22 @@ class TextIsolationAndHintsTest {
     }
 
     @Test
+    fun welcomeOnlyAppearsInAnEmptyDraft() {
+        val welcome = ChatMessage.WelcomeCard(isTextOnly = true)
+        val download = ChatMessage.ModelDownloadPrompt(id = 1, modelName = "model")
+        val turn = ChatMessage.UserMessage(2, "hello")
+        val draft = mutableListOf<ChatMessage>(welcome)
+        assertEquals(listOf(welcome), draft.visibleChatRows())
+        draft.add(download)
+        assertEquals(listOf(download), draft.visibleChatRows())
+        draft.remove(download)
+        assertEquals(listOf(welcome), draft.visibleChatRows())
+        assertEquals(listOf(turn), (draft + turn).visibleChatRows())
+        assertEquals(listOf(turn), listOf(turn).visibleChatRows())
+        assertTrue(emptyList<ChatMessage>().visibleChatRows().isEmpty())
+    }
+
+    @Test
     fun negativePromptHintReflectsCfgThreshold() {
         assertEquals(
             SettingsHintPolicy.NegativePromptHint.INACTIVE_AT_CFG_ONE,

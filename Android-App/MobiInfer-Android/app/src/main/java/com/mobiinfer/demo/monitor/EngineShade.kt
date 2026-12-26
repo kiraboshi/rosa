@@ -24,6 +24,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.mobiinfer.demo.HexagonArch
+import com.mobiinfer.demo.LlamaEngine
 import com.mobiinfer.demo.LlamaState
 import com.mobiinfer.demo.R
 import com.mobiinfer.demo.agent.online.ChatRoute
@@ -104,6 +106,10 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     // The cards and their rows, made once and only written to afterwards.
+    private val chipset = line().apply {
+        setTextColor(labelColour)
+        cards.addView(this)
+    }
     private val modelCard = card(R.string.engine_card_model)
     private val modelName = modelCard.row(R.string.engine_row_name)
     private val modelWeights = modelCard.row(R.string.engine_row_weights, wraps = true)
@@ -286,7 +292,8 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
         // Without a model on the phone there is still the online model's card, and the calls both models took.
         val hasModel = reading.model != null
-        cards.isVisible = hasModel || online != null
+        renderChipset()
+        cards.isVisible = hasModel || online != null || chipset.isVisible
         scroll.isVisible = cards.isVisible
         emptyView.isVisible = !cards.isVisible
         modelCard.isVisible = hasModel
@@ -312,6 +319,23 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
         onlineEndpoint.text = settings.endpoint
         onlineWindow.text = context.getString(R.string.engine_context, count(settings.contextWindow.toLong()))
         onlineRoute.setText(if (online.route == ChatRoute.ONLINE) R.string.engine_online_route_on else R.string.engine_online_route_off)
+    }
+
+    private fun renderChipset() {
+        val mediaTek = LlamaEngine.isMediaTekDevice()
+        val chip = HexagonArch.resolveChipsetLabel(
+            LlamaEngine.deviceSocModel, LlamaEngine.getActiveBackendDescription(), mediaTek,
+        )
+        chipset.isVisible = chip != null
+        if (chip == null) return
+        val status = when {
+            !LlamaEngine.backendProbedFlow.value && !mediaTek -> R.string.home_chipset_checking
+            LlamaEngine.htpProbeCrashedFallbackFlow.value -> R.string.htp_probe_crashed_fallback
+            LlamaEngine.htpLoadRejectedFlow.value -> R.string.home_chipset_htp_rejected
+            !LlamaEngine.getActiveBackend().isHexagonNpu -> R.string.home_chipset_standard
+            else -> R.string.home_chipset_htp
+        }
+        chipset.text = context.getString(R.string.home_chipset_summary, chip, context.getString(status))
     }
 
     private fun renderModel(reading: EngineTelemetry.Reading) {

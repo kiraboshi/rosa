@@ -1,40 +1,40 @@
 <resources>
-    <color name="primary">#FFA99BFF</color>
-    <color name="on_primary">#FF20134F</color>
-    <color name="primary_container">#FF3B2C73</color>
-    <color name="on_primary_container">#FFE9E1FF</color>
+    <color name="primary">#FFFFA6BE</color>
+    <color name="on_primary">#FF59132F</color>
+    <color name="primary_container">#FF722442</color>
+    <color name="on_primary_container">#FFFFD9E3</color>
     <color name="secondary">#FF9DAEFF</color>
     <color name="on_secondary">#FF14224D</color>
     <color name="secondary_container">#FF2B3765</color>
     <color name="on_secondary_container">#FFE1E7FF</color>
-    <color name="background">#FF121212</color>
-    <color name="surface">#FF1C1D25</color>
-    <color name="on_surface">#FFF2F0FA</color>
-    <color name="surface_variant">#FF2D3040</color>
-    <color name="on_surface_variant">#FFC3BDD0</color>
-    <color name="outline">#FF87839A</color>
-    <color name="window_background">#FF121212</color>
+    <color name="background">#FF151115</color>
+    <color name="surface">#FF211B20</color>
+    <color name="on_surface">#FFF8EEF2</color>
+    <color name="surface_variant">#FF352B32</color>
+    <color name="on_surface_variant">#FFD5C1CA</color>
+    <color name="outline">#FF9D8992</color>
+    <color name="window_background">#FF151115</color>
     <color name="welcome_chipset_standard">#F3C575</color>
     <color name="welcome_chipset_supported">#79D79A</color>
     <color name="local_api_lan_warning">#F3C575</color>
 
     <!-- Scoped Settings & Model Manager dark editorial tokens (harmonized with @color/primary). -->
     <color name="settings_canvas">#FF121216</color>
-    <color name="settings_card_surface">#FF1B1C23</color>
+    <color name="settings_card_surface">#FF211B20</color>
     <color name="settings_card_selected_surface">#FF232033</color>
     <color name="settings_card_stroke">#FF2B2D3A</color>
     <color name="settings_divider">#FF262834</color>
     <color name="settings_pill_bg">#FF252733</color>
     <color name="settings_chip_stroke">#FF343747</color>
-    <color name="settings_text_primary">#FFF2F0FA</color>
+    <color name="settings_text_primary">#FFF8EEF2</color>
     <color name="settings_text_secondary">#FFA8A5B8</color>
     <color name="settings_section_header">#FF9A97AB</color>
-    <color name="settings_uncensored_off_bg">#FF1B1C23</color>
+    <color name="settings_uncensored_off_bg">#FF211B20</color>
     <color name="settings_uncensored_off_stroke">#FF3B3D4E</color>
     <color name="settings_uncensored_off_text">#FFB5B2C4</color>
     <color name="settings_uncensored_loading_bg">#FF28243E</color>
     <color name="settings_uncensored_on_bg">#FF32275C</color>
-    <color name="settings_uncensored_on_stroke">#FFA99BFF</color>
+    <color name="settings_uncensored_on_stroke">#FFFFA6BE</color>
     <color name="settings_uncensored_on_text">#FFE9E1FF</color>
     <color name="settings_running_bg">#FF193022</color>
     <color name="settings_running_text">#FF79D79A</color>
@@ -51,7 +51,7 @@
 
     <!-- Local API Live Monitor semantic status tokens (dark). -->
     <color name="monitor_dot_idle">#FF79D79A</color>
-    <color name="monitor_dot_serving">#FFA99BFF</color>
+    <color name="monitor_dot_serving">#FFFFA6BE</color>
     <color name="monitor_dot_error">#FFF3C575</color>
     <color name="monitor_badge_ok_bg">#FF193022</color>
     <color name="monitor_badge_ok_text">#FF79D79A</color>

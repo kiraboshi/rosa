@@ -140,3 +140,7 @@ data class InferenceMetrics(
     val decodeTokensPerSecond: Double?,
     val totalMs: Long
 )
+
+/** Only a blank draft shows the welcome screen. Keep the original snapshot available for cancellation. */
+internal fun List<ChatMessage>.visibleChatRows(): List<ChatMessage> =
+    if (size > 1 && first() is ChatMessage.WelcomeCard) subList(1, size) else this
