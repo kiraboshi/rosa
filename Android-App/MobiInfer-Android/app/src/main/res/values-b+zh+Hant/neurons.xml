@@ -47,4 +47,11 @@
     <string name="lab_hits">啟用值 · 每次修改前 → 後</string>
     <string name="lab_expert">專家 %1$d</string>
     <string name="lab_layers">各層輸出變化 · 均方根差</string>
+    <string name="lab_logit_lens">Logit 透鏡</string>
+    <string name="lab_layer_sweep">逐層掃描</string>
+    <string name="lab_hard_reset">強制重設</string>
+    <string name="lab_logit_lens_heading">Logit 透鏡 · 各層預測</string>
+    <string name="lab_moe_router_heading">MoE 路由 · 選中專家</string>
+    <string name="lab_sweep_heading">因果掃描 · 目標 %1$s</string>
+    <string name="lab_reset_done">實驗室狀態與快取已重設。</string>
 </resources>

@@ -212,6 +212,16 @@ int main(int argc, char ** argv) {
     http.post("/v1/completions", routes.post_completions_oai);
     http.post("/v1/chat/completions", routes.post_chat_completions);
 
+    // Neuron Laboratory & live ablation research API
+    http.get ("/v1/lab/info",          routes.get_lab_info);
+    http.get ("/v1/lab/state",         routes.get_lab_state);
+    http.post("/v1/lab/interventions", routes.post_lab_interventions);
+    http.post("/v1/lab/directions",    routes.post_lab_directions);
+    http.post("/v1/lab/probe",         routes.post_lab_probe);
+    http.post("/v1/lab/compare",       routes.post_lab_compare);
+    http.post("/v1/lab/sweep",         routes.post_lab_sweep);
+    http.post("/v1/lab/reset",         routes.post_lab_reset);
+
     std::signal(SIGINT, request_stop);
     std::signal(SIGTERM, request_stop);
     http.is_ready.store(true);

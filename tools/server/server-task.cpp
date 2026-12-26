@@ -1956,6 +1956,14 @@ json server_task_result_set_residual_proj::to_json() {
 }
 
 //
+// server_task_result_lab
+//
+
+json server_task_result_lab::to_json() {
+    return body;
+}
+
+//
 // server_task_result_ensure_mmproj
 //
 

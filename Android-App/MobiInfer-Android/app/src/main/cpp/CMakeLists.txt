@@ -66,6 +66,7 @@ add_library(moe_server_core STATIC
         ${SERVER_CORE}/server-queue.cpp
         ${SERVER_CORE}/server-common.cpp
         ${SERVER_CORE}/server-context.cpp
+        ${SERVER_CORE}/server-lab.cpp
         ${SERVER_CORE}/server-http.cpp
         ${SERVER_CORE}/q4-rs-probe.cpp)
 target_compile_definitions(moe_server_core PRIVATE LLAMA_HTTP_NO_UI CPPHTTPLIB_TCP_NODELAY=1)

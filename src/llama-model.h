@@ -6,6 +6,8 @@
 #include "llama-hparams.h"
 #include "llama-memory.h"
 #include "llama-moe-plan.h"
+#include "llama-neuron-lab.h"
+#include "llama-residual-proj.h"
 #include "llama-vocab.h"
 
 #include <atomic>
@@ -777,9 +779,26 @@ struct llama_model {
     residual_proj_snapshot get_residual_proj_snapshot() const;
 
     int32_t load_residual_proj(const char * path, float scale);
+    int32_t load_residual_proj_specs(const std::vector<llama_residual_proj_spec_entry> & entries, float scale);
     int32_t set_residual_proj_scale(float scale);
     bool    has_residual_proj() const;
     float   get_residual_proj_scale() const;
+    std::vector<llama_residual_proj_layer_info> get_residual_proj_layer_summary() const;
+
+    // optional runtime Neuron Laboratory interventions (zero-reload, pure GGML ops)
+    struct neuron_lab_snapshot {
+        std::shared_ptr<const llama_neuron_lab> lab;
+        uint64_t                                gen = 0;
+    };
+
+    mutable std::mutex                neuron_lab_mtx;
+    std::shared_ptr<llama_neuron_lab> neuron_lab;
+    std::atomic<uint64_t>             neuron_lab_gen { 0 };
+
+    neuron_lab_snapshot get_neuron_lab_snapshot() const;
+    int32_t             set_neuron_lab_interventions(const llama_lab_intervention_spec & spec);
+    int32_t             clear_neuron_lab();
+    bool                has_neuron_lab() const;
 
     // statically allocated context for assigning
     struct llama_meta_device_get_split_state_userdata get_split_state_ud;

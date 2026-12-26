@@ -32,6 +32,7 @@
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <numeric>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
@@ -2447,7 +2448,7 @@ void llama_context::graph_cache_invalidate() {
     }
     bool need_rproj_sync = false;
     for (const auto & entry : graph_cache) {
-        if (entry.res && entry.res->has_residual_proj()) {
+        if (entry.res && (entry.res->has_residual_proj() || entry.res->has_neuron_lab())) {
             need_rproj_sync = true;
             break;
         }
@@ -2472,7 +2473,7 @@ void llama_context::graph_cache_clear() {
         }
         bool need_rproj_sync = false;
         for (const auto & entry : graph_cache) {
-            if (entry.res && entry.res->has_residual_proj()) {
+            if (entry.res && (entry.res->has_residual_proj() || entry.res->has_neuron_lab())) {
                 need_rproj_sync = true;
                 break;
             }
@@ -2685,7 +2686,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
 
         const auto gparams = graph_params(res, ubatch, mctx, gtype);
 
-        if (res->has_residual_proj() && sched) {
+        if ((res->has_residual_proj() || res->has_neuron_lab()) && sched) {
             ggml_backend_sched_synchronize(sched.get());
         }
         res->reset();
@@ -3906,6 +3907,7 @@ int llama_context::decode_extract_outputs(const llm_graph_result * res, const ll
 
     extract_layer_inputs(res, n_tokens_prev, ubatch.n_tokens);
     extract_qsa_topk(res, ubatch, n_outputs_prev, n_outputs, n_outputs_all);
+    extract_neuron_probe(res, ubatch);
 
     decode_extract_pre_norm(t_h_pre_norm, ubatch, n_outputs_prev, n_tokens_prev, n_outputs);
 
@@ -4409,6 +4411,310 @@ void llama_context::extract_qsa_topk(
             ++out_r;
         }
     }
+}
+
+void llama_context::set_neuron_probe(const llama_neuron_probe_config & cfg) {
+    neuron_probe_cfg = cfg;
+    neuron_probe_gen++;
+    neuron_probe_cfg.generation = neuron_probe_gen;
+    neuron_probe_res.clear();
+}
+
+void llama_context::clear_neuron_probe() {
+    if (neuron_probe_cfg.enabled) {
+        neuron_probe_cfg = {};
+        neuron_probe_gen++;
+    }
+    neuron_probe_res.clear();
+}
+
+void llama_context::extract_neuron_probe(const llm_graph_result * res, const llama_ubatch & ubatch) {
+    if (!neuron_probe_cfg.enabled || !res || ubatch.n_tokens == 0) {
+        return;
+    }
+
+    // Ensure all backend ops in this ubatch have completed before synchronous D2H readback.
+    if (sched) {
+        ggml_backend_sched_synchronize(sched.get());
+    }
+
+    // Keep the most recent ubatch's last-token activations (for multi-chunk prompt prefill,
+    // the final ubatch contains the last prompt token).
+    neuron_probe_res.clear();
+
+    const int32_t n_layer = (int32_t) model.hparams.n_layer;
+    const int32_t top_k   = std::max<int32_t>(0, neuron_probe_cfg.top_k_neurons);
+
+    auto read_last_f32_row = [&](ggml_tensor * t, std::vector<float> & out) -> bool {
+        if (!t || t->type != GGML_TYPE_F32 || t->ne[0] <= 0 || t->ne[1] <= 0) {
+            return false;
+        }
+        const int64_t dim = t->ne[0];
+        const int64_t row = t->ne[1] - 1;
+        out.resize((size_t) dim);
+        ggml_backend_tensor_get(t, out.data(), (size_t) row * t->nb[1], (size_t) dim * sizeof(float));
+        return true;
+    };
+
+    std::vector<float> buf;
+    for (int32_t il = 0; il < n_layer; ++il) {
+        if (!neuron_probe_cfg.wants_layer(il, n_layer)) {
+            continue;
+        }
+
+        // Residual stream (post-FFN)
+        if ((neuron_probe_cfg.capture_residual || neuron_probe_cfg.logit_lens_top_k > 0) &&
+            (size_t) il < res->t_lab_residual.size() && res->t_lab_residual[(size_t) il] != nullptr) {
+            if (read_last_f32_row(res->t_lab_residual[(size_t) il], buf)) {
+                if (neuron_probe_cfg.capture_residual) {
+                    neuron_probe_res.activations.push_back(llama_lab_compute_activation_stats(
+                            il, LLAMA_LAB_SITE_RESIDUAL_POST_FFN, buf.data(), (int32_t) buf.size(),
+                            top_k, neuron_probe_cfg.return_raw_residual, neuron_probe_cfg.raw_dim_limit));
+                }
+                if (neuron_probe_cfg.logit_lens_top_k > 0 || neuron_probe_cfg.capture_residual) {
+                    neuron_probe_res.residual_vectors.emplace_back(il, buf);
+                }
+            }
+        }
+
+        // Attention output
+        if (neuron_probe_cfg.capture_attn_out &&
+            (size_t) il < res->t_lab_attn_out.size() && res->t_lab_attn_out[(size_t) il] != nullptr) {
+            if (read_last_f32_row(res->t_lab_attn_out[(size_t) il], buf)) {
+                neuron_probe_res.activations.push_back(llama_lab_compute_activation_stats(
+                        il, LLAMA_LAB_SITE_ATTN_OUT, buf.data(), (int32_t) buf.size(),
+                        top_k, false, 0));
+            }
+        }
+
+        // FFN output
+        if (neuron_probe_cfg.capture_ffn_out &&
+            (size_t) il < res->t_lab_ffn_out.size() && res->t_lab_ffn_out[(size_t) il] != nullptr) {
+            if (read_last_f32_row(res->t_lab_ffn_out[(size_t) il], buf)) {
+                neuron_probe_res.activations.push_back(llama_lab_compute_activation_stats(
+                        il, LLAMA_LAB_SITE_FFN_OUT, buf.data(), (int32_t) buf.size(),
+                        top_k, false, 0));
+            }
+        }
+
+        // FFN hidden neurons (pre-down_proj)
+        if (neuron_probe_cfg.capture_ffn_hidden &&
+            (size_t) il < res->t_lab_ffn_hidden.size() && res->t_lab_ffn_hidden[(size_t) il] != nullptr) {
+            if (read_last_f32_row(res->t_lab_ffn_hidden[(size_t) il], buf)) {
+                neuron_probe_res.activations.push_back(llama_lab_compute_activation_stats(
+                        il, LLAMA_LAB_SITE_FFN_HIDDEN, buf.data(), (int32_t) buf.size(),
+                        top_k, false, 0));
+            }
+        }
+
+        // MoE router telemetry
+        if (neuron_probe_cfg.capture_moe_router &&
+            (size_t) il < res->t_lab_moe_topk.size() && res->t_lab_moe_topk[(size_t) il] != nullptr) {
+            ggml_tensor * t_probs   = res->t_lab_moe_probs[(size_t) il];
+            ggml_tensor * t_topk    = res->t_lab_moe_topk[(size_t) il];
+            ggml_tensor * t_weights = res->t_lab_moe_weights[(size_t) il];
+
+            llama_moe_router_layer mr;
+            mr.layer    = il;
+            mr.n_expert = (int32_t) model.hparams.n_expert;
+
+            if (t_topk && t_topk->type == GGML_TYPE_I32 && t_topk->ne[0] > 0 && t_topk->ne[1] > 0) {
+                const int64_t k_used = t_topk->ne[0];
+                const int64_t row    = t_topk->ne[1] - 1;
+                mr.selected_experts.resize((size_t) k_used);
+                ggml_backend_tensor_get(t_topk, mr.selected_experts.data(), (size_t) row * t_topk->nb[1], (size_t) k_used * sizeof(int32_t));
+            }
+
+            if (t_weights && t_weights->type == GGML_TYPE_F32 && t_weights->ne[1] > 0 && t_weights->ne[2] > 0) {
+                const int64_t k_used = t_weights->ne[1];
+                const int64_t tok    = t_weights->ne[2] - 1;
+                mr.selected_weights.resize((size_t) k_used);
+                const size_t slice_off = (size_t) tok * t_weights->nb[2];
+                for (int64_t i = 0; i < k_used; ++i) {
+                    ggml_backend_tensor_get(t_weights, &mr.selected_weights[(size_t) i],
+                            slice_off + (size_t) i * t_weights->nb[1], sizeof(float));
+                }
+            }
+
+            if (t_probs && t_probs->type == GGML_TYPE_F32 && t_probs->ne[0] > 0 && t_probs->ne[1] > 0) {
+                std::vector<float> probs;
+                if (read_last_f32_row(t_probs, probs)) {
+                    const int32_t n_exp = (int32_t) probs.size();
+                    mr.n_expert = n_exp;
+                    double sum = 0.0;
+                    for (float v : probs) {
+                        if (std::isfinite(v) && v > 0.0f) sum += (double) v;
+                    }
+                    double H = 0.0;
+                    if (sum > 1e-12) {
+                        for (float v : probs) {
+                            if (std::isfinite(v) && v > 0.0f) {
+                                const double p = (double) v / sum;
+                                H -= p * std::log(p);
+                            }
+                        }
+                    }
+                    mr.router_entropy = (float) H;
+
+                    const int32_t keep = std::min<int32_t>(n_exp, std::max<int32_t>(8, (int32_t) mr.selected_experts.size() * 2));
+                    std::vector<int32_t> idxs((size_t) n_exp);
+                    std::iota(idxs.begin(), idxs.end(), 0);
+                    std::partial_sort(idxs.begin(), idxs.begin() + keep, idxs.end(), [&](int32_t a, int32_t b) {
+                        return probs[(size_t) a] > probs[(size_t) b];
+                    });
+                    mr.top_probs.reserve((size_t) keep);
+                    for (int32_t i = 0; i < keep; ++i) {
+                        mr.top_probs.emplace_back(idxs[(size_t) i], probs[(size_t) idxs[(size_t) i]]);
+                    }
+                }
+            }
+
+            neuron_probe_res.moe_routing.push_back(std::move(mr));
+        }
+    }
+}
+
+bool llama_context::compute_logit_lens(
+        const float *                         final_logits,
+        int32_t                               top_k,
+        std::vector<llama_logit_lens_layer> & out_layers) {
+    out_layers.clear();
+    if (neuron_probe_res.residual_vectors.empty() || !model.output) {
+        return false;
+    }
+    const int32_t n_embd  = (int32_t) model.hparams.n_embd;
+    const int32_t n_vocab = (int32_t) model.vocab.n_tokens();
+    if (n_embd <= 0 || n_vocab <= 0 || model.output->ne[0] != n_embd || model.output->ne[1] != n_vocab) {
+        return false;
+    }
+
+    std::vector<ggml_backend_t> backend_ptrs;
+    backend_ptrs.reserve(backends.size());
+    for (const auto & b : backends) {
+        if (b) {
+            backend_ptrs.push_back(b.get());
+        }
+    }
+    if (backend_ptrs.empty()) {
+        return false;
+    }
+
+    ggml_backend_sched_t ll_sched = ggml_backend_sched_new(
+            backend_ptrs.data(), nullptr, (int) backend_ptrs.size(), 64, false, true);
+    if (!ll_sched) {
+        return false;
+    }
+    struct SchedGuard {
+        ggml_backend_sched_t s;
+        ~SchedGuard() { if (s) ggml_backend_sched_free(s); }
+    } sched_guard{ll_sched};
+
+    const size_t total = neuron_probe_res.residual_vectors.size();
+    const size_t chunk_max = 4; // keep temporary [n_vocab, chunk] logits buffer compact on mobile
+    std::vector<float> h_batch;
+    std::vector<float> logits_batch;
+
+    for (size_t start = 0; start < total; start += chunk_max) {
+        const size_t count = std::min(chunk_max, total - start);
+        h_batch.resize(count * (size_t) n_embd);
+        for (size_t i = 0; i < count; ++i) {
+            const auto & vec = neuron_probe_res.residual_vectors[start + i].second;
+            if ((int32_t) vec.size() != n_embd) {
+                return false;
+            }
+            std::memcpy(h_batch.data() + i * (size_t) n_embd, vec.data(), (size_t) n_embd * sizeof(float));
+        }
+
+        const size_t meta_bytes = ggml_tensor_overhead() * 32u + ggml_graph_overhead_custom(64, false);
+        std::vector<uint8_t> meta(meta_bytes);
+        ggml_init_params gp = {
+            /* .mem_size   = */ meta.size(),
+            /* .mem_buffer = */ meta.data(),
+            /* .no_alloc   = */ true,
+        };
+        ggml_context * gctx = ggml_init(gp);
+        if (!gctx) {
+            return false;
+        }
+        struct CtxGuard {
+            ggml_context * c;
+            ~CtxGuard() { if (c) ggml_free(c); }
+        } ctx_guard{gctx};
+
+        ggml_cgraph * gf = ggml_new_graph_custom(gctx, 64, false);
+        ggml_tensor * inp = ggml_new_tensor_2d(gctx, GGML_TYPE_F32, n_embd, (int64_t) count);
+        ggml_set_input(inp);
+
+        ggml_tensor * cur = inp;
+        if (model.output_norm != nullptr && model.output_norm->ne[0] == n_embd) {
+            cur = ggml_rms_norm(gctx, cur, model.hparams.f_norm_rms_eps);
+            cur = ggml_mul(gctx, cur, model.output_norm);
+            if (model.output_norm_b != nullptr && model.output_norm_b->ne[0] == n_embd) {
+                cur = ggml_add(gctx, cur, model.output_norm_b);
+            }
+        }
+        ggml_tensor * out = ggml_mul_mat(gctx, model.output, cur);
+        if (model.output_b != nullptr && model.output_b->ne[0] == n_vocab) {
+            out = ggml_add(gctx, out, model.output_b);
+        }
+        ggml_set_output(out);
+        ggml_build_forward_expand(gf, out);
+
+        ggml_backend_sched_reset(ll_sched);
+        if (!ggml_backend_sched_alloc_graph(ll_sched, gf)) {
+            return false;
+        }
+        ggml_backend_tensor_set(inp, h_batch.data(), 0, h_batch.size() * sizeof(float));
+
+        const ggml_status st = ggml_backend_sched_graph_compute(ll_sched, gf);
+        if (st != GGML_STATUS_SUCCESS) {
+            return false;
+        }
+
+        logits_batch.resize(count * (size_t) n_vocab);
+        ggml_backend_tensor_get(out, logits_batch.data(), 0, logits_batch.size() * sizeof(float));
+
+        for (size_t i = 0; i < count; ++i) {
+            const float * row_logits = logits_batch.data() + i * (size_t) n_vocab;
+            llama_logit_lens_layer ll;
+            ll.layer      = neuron_probe_res.residual_vectors[start + i].first;
+            ll.top_tokens = llama_lab_top_k_probs(row_logits, n_vocab, top_k, &ll.entropy);
+            if (final_logits != nullptr) {
+                ll.kl_to_final = llama_lab_kl_divergence_from_logits(final_logits, row_logits, n_vocab);
+            }
+            out_layers.push_back(std::move(ll));
+        }
+    }
+
+    neuron_probe_res.logit_lens = out_layers;
+    return true;
+}
+
+void llama_lab_set_probe(struct llama_context * ctx, const llama_neuron_probe_config & cfg) {
+    if (ctx) {
+        ctx->set_neuron_probe(cfg);
+    }
+}
+
+void llama_lab_clear_probe(struct llama_context * ctx) {
+    if (ctx) {
+        ctx->clear_neuron_probe();
+    }
+}
+
+const llama_neuron_probe_result * llama_lab_get_probe_result(const struct llama_context * ctx) {
+    return ctx ? &ctx->get_neuron_probe_result() : nullptr;
+}
+
+bool llama_lab_run_logit_lens(
+        struct llama_context *                ctx,
+        const float *                         final_logits,
+        int32_t                               top_k,
+        std::vector<llama_logit_lens_layer> & out_layers) {
+    if (!ctx) {
+        return false;
+    }
+    return ctx->compute_logit_lens(final_logits, top_k, out_layers);
 }
 
 void llama_context::extract_aux_logits(const llm_graph_result * res, const llama_ubatch & ubatch) {
@@ -5278,6 +5584,7 @@ llm_graph_params llama_context::graph_params(
                           llm_graph_type   gtype,
                           bool             reserve) const {
     const auto rproj_snap = model.get_residual_proj_snapshot();
+    const auto nlab_snap  = model.get_neuron_lab_snapshot();
 
     return {
         /*.arch        =*/ model.arch,
@@ -5316,6 +5623,10 @@ llm_graph_params llama_context::graph_params(
         /*.residual_proj_generation =*/ rproj_snap.gen,
         /*.residual_proj_scale =*/ rproj_snap.scale,
         /*.residual_proj =*/ rproj_snap.proj,
+        /*.neuron_lab_generation =*/ nlab_snap.gen,
+        /*.neuron_lab =*/ nlab_snap.lab,
+        /*.neuron_probe_generation =*/ neuron_probe_cfg.enabled ? neuron_probe_gen : 0,
+        /*.neuron_probe =*/ neuron_probe_cfg.enabled ? &neuron_probe_cfg : nullptr,
         /*.cross       =*/ &cross,
         // draft-pool A4: aux head rows. The rows are not part of the batch; the graph only needs
         // the row count and the stable host buffer pointer. Both are part of allow_reuse(), so

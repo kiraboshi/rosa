@@ -3507,6 +3507,123 @@ float llama_model::get_residual_proj_scale() const {
     return residual_proj ? residual_proj->scale() : 0.0f;
 }
 
+int32_t llama_model::load_residual_proj_specs(
+        const std::vector<llama_residual_proj_spec_entry> & entries,
+        float                                               scale) {
+    if (!std::isfinite(scale)) {
+        LLAMA_LOG_ERROR("%s: residual projection scale must be finite\n", __func__);
+        return -1;
+    }
+    if (entries.empty()) {
+        std::lock_guard<std::mutex> lock(residual_proj_mtx);
+        if (residual_proj) {
+            residual_proj.reset();
+            residual_proj_gen.fetch_add(1, std::memory_order_acq_rel);
+        }
+        return 0;
+    }
+    if (hparams.vocab_only || hparams.no_alloc || hparams.n_layer == 0 || hparams.n_embd == 0) {
+        LLAMA_LOG_ERROR("%s: model has no active layers/tensors for residual projection\n", __func__);
+        return -1;
+    }
+    try {
+        auto next = std::make_shared<llama_residual_proj>();
+        next->load_from_specs(
+                entries,
+                (int32_t) hparams.n_layer,
+                (int32_t) hparams.n_embd,
+                scale,
+                [this](int32_t il) { return this->select_buft(il); });
+        std::lock_guard<std::mutex> lock(residual_proj_mtx);
+        residual_proj = std::move(next);
+        residual_proj_gen.fetch_add(1, std::memory_order_acq_rel);
+        return 0;
+    } catch (const std::exception & err) {
+        LLAMA_LOG_ERROR("%s: %s\n", __func__, err.what());
+        return -1;
+    }
+}
+
+std::vector<llama_residual_proj_layer_info> llama_model::get_residual_proj_layer_summary() const {
+    std::lock_guard<std::mutex> lock(residual_proj_mtx);
+    if (!residual_proj) {
+        return {};
+    }
+    return residual_proj->layer_summary();
+}
+
+llama_model::neuron_lab_snapshot llama_model::get_neuron_lab_snapshot() const {
+    std::lock_guard<std::mutex> lock(neuron_lab_mtx);
+    neuron_lab_snapshot snap;
+    snap.lab = neuron_lab;
+    snap.gen = neuron_lab_gen.load(std::memory_order_acquire);
+    return snap;
+}
+
+int32_t llama_model::set_neuron_lab_interventions(const llama_lab_intervention_spec & spec) {
+    if (spec.empty()) {
+        return clear_neuron_lab();
+    }
+    if (hparams.vocab_only || hparams.no_alloc || hparams.n_layer == 0 || hparams.n_embd == 0) {
+        LLAMA_LOG_ERROR("%s: model has no active layers/tensors for neuron lab\n", __func__);
+        return -1;
+    }
+    try {
+        const int32_t n_layer = (int32_t) hparams.n_layer;
+        std::vector<int32_t> n_ff_per_layer((size_t) n_layer, 0);
+        std::vector<int32_t> n_head_per_layer((size_t) n_layer, 0);
+        for (int32_t il = 0; il < n_layer; ++il) {
+            int32_t n_ff = (int32_t) hparams.n_ff(il);
+            if (n_ff == 0 && hparams.n_ff_shexp > 0) {
+                n_ff = (int32_t) hparams.n_ff_shexp;
+            }
+            if ((size_t) il < layers.size()) {
+                if (layers[(size_t) il].ffn_down) {
+                    n_ff = (int32_t) layers[(size_t) il].ffn_down->ne[0];
+                } else if (layers[(size_t) il].ffn_down_shexp) {
+                    n_ff = (int32_t) layers[(size_t) il].ffn_down_shexp->ne[0];
+                }
+            }
+            n_ff_per_layer[(size_t) il]   = n_ff;
+            n_head_per_layer[(size_t) il] = (int32_t) hparams.n_head(il);
+        }
+
+        auto next = std::make_shared<llama_neuron_lab>();
+        next->compile(
+                spec,
+                n_layer,
+                (int32_t) hparams.n_embd,
+                n_ff_per_layer,
+                n_head_per_layer,
+                (int32_t) hparams.n_embd_head_v(),
+                (int32_t) hparams.n_expert,
+                [this](int32_t il) { return this->select_buft(il); });
+
+        std::lock_guard<std::mutex> lock(neuron_lab_mtx);
+        neuron_lab = std::move(next);
+        neuron_lab_gen.fetch_add(1, std::memory_order_acq_rel);
+        return 0;
+    } catch (const std::exception & err) {
+        LLAMA_LOG_ERROR("%s: %s\n", __func__, err.what());
+        return -1;
+    }
+}
+
+int32_t llama_model::clear_neuron_lab() {
+    std::lock_guard<std::mutex> lock(neuron_lab_mtx);
+    if (neuron_lab) {
+        neuron_lab.reset();
+        neuron_lab_gen.fetch_add(1, std::memory_order_acq_rel);
+        LLAMA_LOG_INFO("[neuron-lab] cleared interventions\n");
+    }
+    return 0;
+}
+
+bool llama_model::has_neuron_lab() const {
+    std::lock_guard<std::mutex> lock(neuron_lab_mtx);
+    return neuron_lab != nullptr && neuron_lab->is_active();
+}
+
 bool llama_model_has_decoder(const llama_model * model) {
     switch (model->arch) {
         case LLM_ARCH_T5ENCODER: return false;
@@ -3534,6 +3651,104 @@ bool llama_model_has_residual_proj(const struct llama_model * model) {
 
 float llama_model_get_residual_proj_scale(const struct llama_model * model) {
     return model ? model->get_residual_proj_scale() : 0.0f;
+}
+
+bool llama_lab_get_model_arch_info(const struct llama_model * model, llama_lab_model_arch_info & out) {
+    if (!model) {
+        return false;
+    }
+    const auto & hp = model->hparams;
+    out = {};
+    out.arch_name     = model->arch_name();
+    out.n_layer       = (int32_t) hp.n_layer;
+    out.n_embd        = (int32_t) hp.n_embd;
+    out.n_ff          = (int32_t) hp.n_ff(0);
+    out.n_head        = (int32_t) hp.n_head(0);
+    out.n_head_kv     = (int32_t) hp.n_head_kv(0);
+    out.n_embd_head   = (int32_t) hp.n_embd_head_v();
+    out.n_vocab       = (int32_t) model->vocab.n_tokens();
+    out.n_expert      = (int32_t) hp.n_expert;
+    out.n_expert_used = (int32_t) hp.n_expert_used;
+    out.n_ff_exp      = (int32_t) hp.n_ff_exp;
+    out.n_ff_shexp    = (int32_t) hp.n_ff_shexp;
+    for (uint32_t il = 0; il < hp.n_layer; ++il) {
+        if (hp.is_recurrent(il)) {
+            out.recurrent_layers.push_back((int32_t) il);
+        }
+    }
+    return true;
+}
+
+int32_t llama_lab_set_interventions(struct llama_model * model, const llama_lab_intervention_spec & spec) {
+    if (!model) {
+        return -1;
+    }
+    return model->set_neuron_lab_interventions(spec);
+}
+
+int32_t llama_lab_clear_interventions(struct llama_model * model) {
+    if (!model) {
+        return -1;
+    }
+    return model->clear_neuron_lab();
+}
+
+bool llama_lab_get_interventions(
+        const struct llama_model *    model,
+        llama_lab_intervention_spec & out_spec,
+        int32_t *                     out_active_layers,
+        size_t *                      out_bytes) {
+    out_spec = {};
+    if (out_active_layers) *out_active_layers = 0;
+    if (out_bytes) *out_bytes = 0;
+    if (!model) {
+        return false;
+    }
+    const auto snap = model->get_neuron_lab_snapshot();
+    if (!snap.lab || !snap.lab->is_active()) {
+        return false;
+    }
+    out_spec = snap.lab->spec();
+    if (out_active_layers) *out_active_layers = snap.lab->n_layers_active();
+    if (out_bytes) *out_bytes = snap.lab->total_bytes();
+    return true;
+}
+
+int32_t llama_lab_set_directions(
+        struct llama_model *                                model,
+        const std::vector<llama_residual_proj_spec_entry> & entries,
+        float                                               scale) {
+    if (!model) {
+        return -1;
+    }
+    return model->load_residual_proj_specs(entries, scale);
+}
+
+bool llama_lab_get_directions_info(
+        const struct llama_model *                    model,
+        float *                                       out_scale,
+        int32_t *                                     out_active_layers,
+        int32_t *                                     out_max_rank,
+        size_t *                                      out_bytes,
+        std::vector<llama_residual_proj_layer_info> * out_layers) {
+    if (out_scale) *out_scale = 0.0f;
+    if (out_active_layers) *out_active_layers = 0;
+    if (out_max_rank) *out_max_rank = 0;
+    if (out_bytes) *out_bytes = 0;
+    if (out_layers) out_layers->clear();
+    if (!model) {
+        return false;
+    }
+    const auto snap = model->get_residual_proj_snapshot();
+    if (!snap.proj) {
+        return false;
+    }
+    if (out_scale) *out_scale = snap.scale;
+    if (out_active_layers) *out_active_layers = snap.proj->n_layers_active();
+    if (out_max_rank) *out_max_rank = snap.proj->max_rank();
+    if (out_bytes) *out_bytes = snap.proj->total_bytes();
+    if (out_layers) *out_layers = snap.proj->layer_summary();
+    return snap.proj->is_active();
 }
 
 llama_token llama_model_decoder_start_token(const llama_model * model) {

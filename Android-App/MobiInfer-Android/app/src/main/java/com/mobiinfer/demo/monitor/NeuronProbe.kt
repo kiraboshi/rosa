@@ -9,6 +9,8 @@ internal object NeuronProbe {
     external fun arm(session: Long, enabled: Boolean): Boolean
     external fun take(session: Long): FloatArray?
     external fun nativeLab(session: Long, prompt: ByteArray, changes: IntArray): Any
+    external fun nativeRequestLabAbort()
+    external fun nativeLabJson(session: Long, op: String, payload: ByteArray): ByteArray
 
     private var supported = true
 

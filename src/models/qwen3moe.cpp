@@ -1,4 +1,5 @@
 #include "models.h"
+#include "../llama-residual-proj.h"
 
 void llama_model_qwen3moe::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_EXPERT_FEED_FORWARD_LENGTH,        hparams.n_ff_exp, false);
@@ -115,12 +116,16 @@ llama_model_qwen3moe::graph::graph(const llama_model & model, const llm_graph_pa
             cur = build_attn(inp_attn,
                     model.layers[il].wo, model.layers[il].wo_b, model.layers[il].wo_s,
                     Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f/sqrtf(float(n_embd_head)), il);
+            if (params.residual_proj && params.residual_proj_scale != 0.0f) {
+                cur = params.residual_proj->apply_attn(ctx0, cur, il, params.residual_proj_scale);
+            }
         }
         if (il == n_layer - 1 && inp_out_ids) {
             cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
             inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
         }
         ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
+        ffn_inp = build_lab_post_attn(ffn_inp, il);
         cb(ffn_inp, "ffn_inp", il);
 
         // MoE branch
@@ -157,6 +162,9 @@ llama_model_qwen3moe::graph::graph(const llama_model & model, const llm_graph_pa
                     model.layers[il].ffn_down_exps_s);
         cb(moe_out, "ffn_moe_out", il);
         cur = moe_out;
+        if (params.residual_proj && params.residual_proj_scale != 0.0f) {
+            cur = params.residual_proj->apply_ffn(ctx0, cur, il, params.residual_proj_scale);
+        }
 
         cur = ggml_add(ctx0, cur, ffn_inp);
 

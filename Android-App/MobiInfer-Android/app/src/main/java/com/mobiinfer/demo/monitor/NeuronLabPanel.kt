@@ -46,22 +46,37 @@ internal class NeuronLabPanel(
         textSize = 15f
     }
     private val inspect = button(R.string.lab_inspect) { run(false) }
+    private val logitLensBtn = button(R.string.lab_logit_lens, outlined = true) { runLogitLens() }
+    private val layerSweepBtn = button(R.string.lab_layer_sweep, outlined = true) { runLayerSweep() }
+    private val hardResetBtn = button(R.string.lab_hard_reset, outlined = true) { runHardReset() }
+    private val researchRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        addView(logitLensBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(layerSweepBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(hardResetBtn, LinearLayout.LayoutParams(0, -2, 1f))
+    }
     private val message = label("")
     private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         isIndeterminate = true
         isVisible = false
     }
     private val comparison = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val researchOutput = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val gainLabels = listOf(R.string.lab_zero, R.string.lab_half, R.string.lab_double, R.string.lab_invert)
         .map { context.getString(it) }
 
     init {
         input.addView(prompt)
         input.addView(inspect)
+        input.addView(researchRow)
         input.addView(progress)
         input.addView(message)
+        input.addView(researchOutput)
         prompt.doAfterTextChanged {
-            inspect.isEnabled = !it.isNullOrBlank() && job == null
+            val ready = !it.isNullOrBlank() && job == null
+            inspect.isEnabled = ready
+            logitLensBtn.isEnabled = ready
+            layerSweepBtn.isEnabled = ready
             clearPromptResults()
         }
         input.isVisible = false
@@ -73,6 +88,9 @@ internal class NeuronLabPanel(
         input.isVisible = true
         output.isVisible = true
         inspect.isEnabled = false
+        logitLensBtn.isEnabled = false
+        layerSweepBtn.isEnabled = false
+        hardResetBtn.isEnabled = true
     }
 
     fun close() {
@@ -93,6 +111,7 @@ internal class NeuronLabPanel(
         display(null)
         output.removeAllViews()
         comparison.removeAllViews()
+        researchOutput.removeAllViews()
         message.text = ""
     }
 
@@ -157,6 +176,8 @@ internal class NeuronLabPanel(
         progress.isVisible = true
         prompt.isEnabled = false
         inspect.isEnabled = false
+        logitLensBtn.isEnabled = false
+        layerSweepBtn.isEnabled = false
         // A session change or a new selection invalidates in-flight results.
         job = launch {
             try {
@@ -188,7 +209,10 @@ internal class NeuronLabPanel(
                     job = null
                     progress.isVisible = false
                     prompt.isEnabled = true
-                    inspect.isEnabled = true
+                    val hasText = !prompt.text.isNullOrBlank()
+                    inspect.isEnabled = hasText
+                    logitLensBtn.isEnabled = hasText
+                    layerSweepBtn.isEnabled = hasText
                     if (revision != ticket) renderPlan()
                 }
             }
@@ -258,4 +282,163 @@ internal class NeuronLabPanel(
     private fun number(value: Double) = String.format(Locale.US, "%.5g", value)
     private fun percent(value: Double) = number(value * 100) + "%"
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+
+    private fun runLogitLens() {
+        val source = engine ?: return
+        if (job != null || prompt.text.isNullOrBlank()) return
+        val id = session
+        val ticket = ++revision
+        val text = prompt.text.toString()
+        researchOutput.removeAllViews()
+        message.setText(R.string.lab_working)
+        progress.isVisible = true
+        prompt.isEnabled = false
+        inspect.isEnabled = false
+        logitLensBtn.isEnabled = false
+        layerSweepBtn.isEnabled = false
+        job = launch {
+            try {
+                val infoRaw = source.runNeuronLabJson(id, "info", "{}")
+                val layers = NeuronLabResearch.sampledLayers(NeuronLabResearch.parseModelLayerCount(infoRaw), 16)
+                val raw = source.runNeuronLabJson(id, "probe", NeuronLabResearch.buildProbePayload(text, layers))
+                currentCoroutineContext().ensureActive()
+                if (revision != ticket || session != id) return@launch
+                showProbeResearch(NeuronLabResearch.parseProbeSummary(raw))
+                message.text = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: UnsatisfiedLinkError) {
+                message.setText(R.string.neuron_unavailable)
+            } catch (e: Exception) {
+                message.text = e.message ?: context.getString(R.string.lab_failed)
+            } finally {
+                if (session == id && currentCoroutineContext()[Job] == job) {
+                    job = null
+                    progress.isVisible = false
+                    prompt.isEnabled = true
+                    val hasText = !prompt.text.isNullOrBlank()
+                    inspect.isEnabled = hasText
+                    logitLensBtn.isEnabled = hasText
+                    layerSweepBtn.isEnabled = hasText
+                }
+            }
+        }
+        job?.start()
+    }
+
+    private fun runLayerSweep() {
+        val source = engine ?: return
+        if (job != null || prompt.text.isNullOrBlank()) return
+        val id = session
+        val ticket = ++revision
+        val text = prompt.text.toString()
+        researchOutput.removeAllViews()
+        message.setText(R.string.lab_working)
+        progress.isVisible = true
+        prompt.isEnabled = false
+        inspect.isEnabled = false
+        logitLensBtn.isEnabled = false
+        layerSweepBtn.isEnabled = false
+        job = launch {
+            try {
+                val infoRaw = source.runNeuronLabJson(id, "info", "{}")
+                val layers = NeuronLabResearch.sampledLayers(NeuronLabResearch.parseModelLayerCount(infoRaw), 12)
+                val raw = source.runNeuronLabJson(id, "sweep", NeuronLabResearch.buildLayerSweepPayload(text, layers))
+                currentCoroutineContext().ensureActive()
+                if (revision != ticket || session != id) return@launch
+                showSweepResearch(NeuronLabResearch.parseSweepSummary(raw))
+                message.text = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: UnsatisfiedLinkError) {
+                message.setText(R.string.neuron_unavailable)
+            } catch (e: Exception) {
+                message.text = e.message ?: context.getString(R.string.lab_failed)
+            } finally {
+                if (session == id && currentCoroutineContext()[Job] == job) {
+                    job = null
+                    progress.isVisible = false
+                    prompt.isEnabled = true
+                    val hasText = !prompt.text.isNullOrBlank()
+                    inspect.isEnabled = hasText
+                    logitLensBtn.isEnabled = hasText
+                    layerSweepBtn.isEnabled = hasText
+                }
+            }
+        }
+        job?.start()
+    }
+
+    private fun runHardReset() {
+        val source = engine ?: return
+        val id = session
+        job?.cancel()
+        job = null
+        clearPromptResults()
+        launch {
+            try {
+                source.runNeuronLabJson(id, "reset", """{"unload_directions":false}""")
+                message.setText(R.string.lab_reset_done)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message.text = e.message ?: context.getString(R.string.lab_failed)
+            } finally {
+                progress.isVisible = false
+                prompt.isEnabled = true
+                val hasText = !prompt.text.isNullOrBlank()
+                inspect.isEnabled = hasText
+                logitLensBtn.isEnabled = hasText
+                layerSweepBtn.isEnabled = hasText
+            }
+        }.start()
+    }
+
+    private fun showProbeResearch(summary: NeuronLabResearch.ProbeSummary) {
+        researchOutput.removeAllViews()
+        if (summary.logitLens.isNotEmpty()) {
+            researchOutput.addView(label(context.getString(R.string.lab_logit_lens_heading)).apply {
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(10), 0, dp(4))
+            })
+            for (ll in summary.logitLens) {
+                val top = ll.topTokens.firstOrNull()
+                val tok = top?.token?.replace("\n", "↵")?.replace(" ", "·")?.take(16) ?: "—"
+                val prob = top?.let { percent(it.prob) } ?: "—"
+                researchOutput.addView(label("L${ll.layer}  $tok ($prob)  H=${number(ll.entropy)}  KL=${number(ll.klToFinal)}"))
+            }
+        }
+        if (summary.moeRouting.isNotEmpty()) {
+            researchOutput.addView(label(context.getString(R.string.lab_moe_router_heading)).apply {
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(10), 0, dp(4))
+            })
+            for (mr in summary.moeRouting) {
+                val exps = mr.selectedExperts.joinToString(",")
+                researchOutput.addView(label("L${mr.layer}  E=[$exps]  H=${number(mr.routerEntropy)}"))
+            }
+        }
+    }
+
+    private fun showSweepResearch(summary: NeuronLabResearch.SweepSummary) {
+        researchOutput.removeAllViews()
+        researchOutput.addView(label(context.getString(R.string.lab_sweep_heading, summary.targetToken.replace("\n", "↵"))).apply {
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(10), 0, dp(4))
+        })
+        val peak = summary.ranked.maxOfOrNull { it.kl } ?: 0.0
+        for (row in summary.ranked) {
+            val line = LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+            line.addView(label(row.label), LinearLayout.LayoutParams(0, -2, 0.18f))
+            line.addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progress = if (peak > 0.0) (row.kl / peak * max).roundToInt() else 0
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(0, dp(10), 0.37f))
+            val flip = if (row.top1Flipped) " *" else ""
+            val delta = row.targetLogitDelta?.let { " Δ=${number(it)}" } ?: ""
+            line.addView(label(" KL=${number(row.kl)}$delta$flip"), LinearLayout.LayoutParams(0, -2, 0.45f))
+            researchOutput.addView(line)
+        }
+    }
 }

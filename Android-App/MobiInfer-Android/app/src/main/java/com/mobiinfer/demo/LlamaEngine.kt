@@ -1889,6 +1889,31 @@ class LlamaEngine private constructor(
         }
     }
 
+    /**
+     * Unified Neuron Laboratory JSON bridge backed by `server_lab_execute()`.
+     * Cancellation can interrupt a running experiment. Resetting the context itself must
+     * stay serialized with inference and teardown on [llamaDispatcher].
+     */
+    internal suspend fun runNeuronLabJson(session: Long, op: String, payloadJson: String = "{}"): String {
+        val bytes = payloadJson.toByteArray(Charsets.UTF_8)
+        if (op == "reset") {
+            check(nativeLoaded && !_nativeCallTimedOut) { "unavailable" }
+            cancelGeneration()
+            NeuronProbe.nativeRequestLabAbort()
+            return withContext(NonCancellable + llamaDispatcher) {
+                check(nativeLoaded && !_nativeCallTimedOut &&
+                    (session == 0L || NeuronProbe.session() == session)) { "unavailable" }
+                NeuronProbe.nativeLabJson(session, op, bytes).toString(Charsets.UTF_8)
+            }
+        }
+        check(isReady) { "busy" }
+        return withContext(llamaDispatcher) {
+            check(nativeLoaded && !_nativeCallTimedOut && isReady &&
+                session != 0L && NeuronProbe.session() == session) { "unavailable" }
+            NeuronProbe.nativeLabJson(session, op, bytes).toString(Charsets.UTF_8)
+        }
+    }
+
     @Volatile
     private var _cancelGeneration = false
 

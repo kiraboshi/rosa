@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_DIR="build-regression-asan-ubsan"
-          REGEX='^test-(moe-|kv-|qwen4-|qwen35-|minicpm5-moe|paged-kv-|server-|htp-|opbuf-|hexagon-|context-runtime-config|sched-graph-cache|chunk-pager-|spec-|gdn-|sampling-248k-fast|dspark-shortlist|perf-timer-mid-decode-sync|android-env-guard|load-mode-params|quant-int64-offsets)'
+          REGEX='^test-(moe-|kv-|qwen4-|qwen35-|minicpm5-moe|paged-kv-|neuron-lab$|server-|htp-|opbuf-|hexagon-|context-runtime-config|sched-graph-cache|chunk-pager-|spec-|gdn-|sampling-248k-fast|dspark-shortlist|perf-timer-mid-decode-sync|android-env-guard|load-mode-params|quant-int64-offsets)'
           # Non-bug sanitizer-environment exclusions (both covered by the non-ASAN `host` job):
           #   - test-kv-cells: raw RSS threshold (<40 MiB) exceeded by ASAN shadow/redzone overhead
           #   - test-paged-kv-cache: exceeds timeout under ASAN+UBSAN instrumentation

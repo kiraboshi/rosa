@@ -19,7 +19,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 
 # Curated offline host CTest regex (zero network/model downloads).
-DEFAULT_CTEST_REGEX='^test-(chat$|moe-|kv-|qwen4-|qwen35-|minicpm5-moe|paged-kv-|server-|htp-|opbuf-|hexagon-|context-runtime-config|sched-graph-cache|chunk-pager-|spec-|gdn-|sampling-248k-fast|dspark-shortlist|perf-timer-mid-decode-sync|android-env-guard|load-mode-params|quant-int64-offsets)'
+DEFAULT_CTEST_REGEX='^test-(chat$|moe-|kv-|qwen4-|qwen35-|minicpm5-moe|paged-kv-|neuron-lab$|server-|htp-|opbuf-|hexagon-|context-runtime-config|sched-graph-cache|chunk-pager-|spec-|gdn-|sampling-248k-fast|dspark-shortlist|perf-timer-mid-decode-sync|android-env-guard|load-mode-params|quant-int64-offsets)'
 
 TIERS=""
 DRY_RUN=0
@@ -261,6 +261,7 @@ run_tier_l0() {
                 "python3 -B tools/server/tests/runtime-services/check_protocol.py"
         fi
         run_check L0 "release_tag_guard" "bash scripts/test-release-tag-guard.sh"
+        run_check L0 "neuron_lab_tools" "python3 -B tools/neuron_lab/test_neuron_lab.py"
         run_check L0 "release_apk_guard" "python3 -B tools/imagegen/test_check_release_apk.py"
         run_check L0 "coexistence_unittest" \
             "cd bench/coexistence && python3 -B -m unittest -v test_mobiinfer.py"

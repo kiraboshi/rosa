@@ -504,6 +504,10 @@ object AgentRuntimeProvider {
                 val engine = LlamaEngine.getInstanceOrNull() ?: error("unavailable")
                 engine.runNeuronLab(id, prompt, edits)
             },
+            runJson = { id, op, payload ->
+                val engine = LlamaEngine.getInstanceOrNull() ?: error("unavailable")
+                engine.runNeuronLabJson(id, op, payload)
+            },
         )
         val baseTools = {
             // Subagents only look things up: they never act on the phone themselves.
