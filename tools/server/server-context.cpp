@@ -715,6 +715,10 @@ public:
     int32_t batch_pos_cap_mult = 1;
     bool    batch_is_embd      = false;
 
+    void request_lab_abort() const {
+        lab_abort_requested.store(true, std::memory_order_release);
+    }
+
     mtmd_context * get_mctx() const {
         return mctx_atomic.load(std::memory_order_acquire);
     }
@@ -3900,6 +3904,7 @@ private:
                         int cancelled = 0;
                         for (auto & slot : slots) {
                             if (slot.is_processing()) {
+                                send_error(slot, "Generation interrupted by Neuron Lab reset");
                                 slot.release();
                                 cancelled++;
                             }
@@ -3931,7 +3936,7 @@ private:
                     ectx.chat_params    = &chat_params;
                     ectx.model_name     = model_name;
                     ectx.n_batch        = params_base.n_batch;
-                    ectx.n_ctx_slot     = n_ctx_slot;
+                    ectx.n_ctx_slot     = slots.empty() ? 0 : slots.front().n_ctx;
                     ectx.n_slots_total  = (int32_t) slots.size();
                     ectx.n_slots_busy   = busy_slots;
                     ectx.loaded_rp_path = &loaded_residual_proj_path;
@@ -6271,7 +6276,7 @@ void server_context::wakeup_responses() {
 }
 
 void server_context::request_lab_abort() {
-    impl->lab_abort_requested.store(true, std::memory_order_release);
+    impl->request_lab_abort();
 }
 
 llama_context * server_context::get_llama_context() const {
@@ -7686,7 +7691,7 @@ void server_routes::init_routes() {
 
             if (op == SERVER_LAB_OP_RESET) {
                 // Signal immediate abort to any in-flight lab compare/sweep loop BEFORE enqueuing.
-                ctx_server.lab_abort_requested.store(true, std::memory_order_release);
+                ctx_server.request_lab_abort();
             }
 
             auto & rd = res->rd;

@@ -3698,6 +3698,14 @@ void MoeRuntime::runWhenIdle(std::function<void(llama_context *)> callback) {
     if (!result->ran) throw std::runtime_error("busy");
 }
 
+void MoeRuntime::requestLabAbort() {
+    // The snapshot handle is published and withdrawn under this lock across server restarts.
+    std::lock_guard<std::mutex> lock(impl->kv_snapshot_mtx);
+    if (impl->kv_snap_server) {
+        impl->kv_snap_server->request_lab_abort();
+    }
+}
+
 std::string MoeRuntime::runLabJson(const std::string & op, const std::string & payload_json) {
     if (!impl->server || !impl->worker.joinable() || impl->is_cancelled_or_failed()) {
         throw std::runtime_error("unavailable");

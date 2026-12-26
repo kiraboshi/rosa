@@ -116,6 +116,7 @@ public:
     void setThinking(bool enabled);
     void setSamplingTemperature(float temp);
     void runWhenIdle(std::function<void(llama_context *)> callback);
+    void requestLabAbort();
     std::string runLabJson(const std::string & op, const std::string & payload_json);
     bool setResidualProjection(const std::string & path, float scale);
     bool setImageTokenLimits(int min_tokens, int max_tokens);

@@ -266,11 +266,11 @@ static void restore_lab_snapshot(server_lab_exec_context & ectx, const lab_state
         (void) llama_lab_set_directions(ectx.model, snap.live_directions_specs, snap.directions_scale);
     } else if (!snap.loaded_rp_path.empty() && snap.had_directions) {
         (void) llama_model_load_residual_proj(ectx.model, snap.loaded_rp_path.c_str(), snap.directions_scale);
-        if (ectx.loaded_rp_path) {
-            *ectx.loaded_rp_path = snap.loaded_rp_path;
-        }
     } else {
-        (void) llama_model_set_residual_proj_scale(ectx.model, 0.0f);
+        (void) llama_model_load_residual_proj(ectx.model, "", 0.0f);
+    }
+    if (ectx.loaded_rp_path) {
+        *ectx.loaded_rp_path = snap.loaded_rp_path;
     }
 
     if (ectx.state) {
@@ -300,6 +300,45 @@ struct lab_raii_restore_guard {
     }
 };
 
+// Inline and standalone direction changes must snapshot the same basis on the next request.
+static void set_lab_directions(server_lab_exec_context & ectx, const json & payload, int32_t n_embd) {
+    const float scale = payload.value("scale", 1.0f);
+    if (!std::isfinite(scale)) {
+        throw std::invalid_argument("'scale' must be finite");
+    }
+
+    if (payload.contains("clear") && payload["clear"].get<bool>()) {
+        (void) llama_model_load_residual_proj(ectx.model, "", 0.0f);
+        ectx.state->directions_source = "none";
+        ectx.state->live_directions_specs.clear();
+        ectx.state->live_directions_scale = 0.0f;
+        if (ectx.loaded_rp_path) ectx.loaded_rp_path->clear();
+    } else if (payload.contains("entries") && payload["entries"].is_array()) {
+        auto entries = server_lab_parse_direction_entries(payload["entries"], n_embd);
+        if (llama_lab_set_directions(ectx.model, entries, scale) != 0) {
+            throw std::invalid_argument("Failed to compile directional projection bases");
+        }
+        ectx.state->directions_source     = entries.empty() ? "none" : "live";
+        ectx.state->live_directions_specs = std::move(entries);
+        ectx.state->live_directions_scale = scale;
+        if (ectx.loaded_rp_path) ectx.loaded_rp_path->clear();
+    } else if (payload.contains("path") && payload["path"].is_string()) {
+        const std::string path = payload["path"].get<std::string>();
+        if (llama_model_load_residual_proj(ectx.model, path.c_str(), scale) != 0) {
+            throw std::invalid_argument("Failed to load residual projection file: " + path);
+        }
+        ectx.state->directions_source = path.empty() ? "none" : ("file:" + path);
+        ectx.state->live_directions_specs.clear();
+        ectx.state->live_directions_scale = scale;
+        if (ectx.loaded_rp_path) *ectx.loaded_rp_path = path;
+    } else {
+        if (llama_model_set_residual_proj_scale(ectx.model, scale) != 0) {
+            throw std::invalid_argument("No directional projection loaded; provide 'entries' or 'path'");
+        }
+        ectx.state->live_directions_scale = scale;
+    }
+}
+
 // Apply optional inline "interventions" and/or "directions" overrides for a single run.
 static void apply_inline_overrides(
         server_lab_exec_context & ectx,
@@ -320,27 +359,10 @@ static void apply_inline_overrides(
     if (spec_obj.contains("directions")) {
         const auto & jd = spec_obj["directions"];
         if (jd.is_null() || (jd.is_object() && jd.empty())) {
-            llama_model_set_residual_proj_scale(ectx.model, 0.0f);
+            (void) llama_model_set_residual_proj_scale(ectx.model, 0.0f);
+            ectx.state->live_directions_scale = 0.0f;
         } else if (jd.is_object()) {
-            const float scale = jd.value("scale", 1.0f);
-            if (!std::isfinite(scale)) {
-                throw std::invalid_argument("directions.scale must be finite");
-            }
-            if (jd.contains("entries") && jd["entries"].is_array()) {
-                auto entries = server_lab_parse_direction_entries(jd["entries"], n_embd);
-                if (llama_lab_set_directions(ectx.model, entries, scale) != 0) {
-                    throw std::invalid_argument("Failed to load inline direction entries");
-                }
-            } else if (jd.contains("path") && jd["path"].is_string()) {
-                const std::string path = jd["path"].get<std::string>();
-                if (llama_model_load_residual_proj(ectx.model, path.c_str(), scale) != 0) {
-                    throw std::invalid_argument("Failed to load residual projection path: " + path);
-                }
-            } else {
-                if (llama_model_set_residual_proj_scale(ectx.model, scale) != 0) {
-                    throw std::invalid_argument("No residual projection loaded to scale");
-                }
-            }
+            set_lab_directions(ectx, jd, n_embd);
         }
     }
 }
@@ -1096,42 +1118,7 @@ server_lab_exec_result server_lab_execute(
             }
 
             case SERVER_LAB_OP_SET_DIRECTIONS: {
-                const float scale = payload.value("scale", 1.0f);
-                if (!std::isfinite(scale)) {
-                    throw std::invalid_argument("'scale' must be finite");
-                }
-
-                if (payload.contains("clear") && payload["clear"].get<bool>()) {
-                    (void) llama_model_load_residual_proj(ectx.model, "", 0.0f);
-                    ectx.state->directions_source = "none";
-                    ectx.state->live_directions_specs.clear();
-                    ectx.state->live_directions_scale = 0.0f;
-                    if (ectx.loaded_rp_path) ectx.loaded_rp_path->clear();
-                } else if (payload.contains("entries") && payload["entries"].is_array()) {
-                    auto entries = server_lab_parse_direction_entries(payload["entries"], arch.n_embd);
-                    if (llama_lab_set_directions(ectx.model, entries, scale) != 0) {
-                        throw std::invalid_argument("Failed to compile directional projection bases");
-                    }
-                    ectx.state->directions_source     = entries.empty() ? "none" : "live";
-                    ectx.state->live_directions_specs = std::move(entries);
-                    ectx.state->live_directions_scale = scale;
-                    if (ectx.loaded_rp_path) ectx.loaded_rp_path->clear();
-                } else if (payload.contains("path") && payload["path"].is_string()) {
-                    const std::string path = payload["path"].get<std::string>();
-                    if (llama_model_load_residual_proj(ectx.model, path.c_str(), scale) != 0) {
-                        throw std::invalid_argument("Failed to load residual projection file: " + path);
-                    }
-                    ectx.state->directions_source = path.empty() ? "none" : ("file:" + path);
-                    ectx.state->live_directions_specs.clear();
-                    ectx.state->live_directions_scale = scale;
-                    if (ectx.loaded_rp_path) *ectx.loaded_rp_path = path;
-                } else {
-                    if (llama_model_set_residual_proj_scale(ectx.model, scale) != 0) {
-                        throw std::invalid_argument("No directional projection loaded; provide 'entries' or 'path'");
-                    }
-                    ectx.state->live_directions_scale = scale;
-                }
-
+                set_lab_directions(ectx, payload, arch.n_embd);
                 ectx.state->epoch++;
                 if (ectx.clear_all_slots) {
                     ectx.clear_all_slots();

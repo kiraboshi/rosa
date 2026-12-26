@@ -499,8 +499,20 @@ void mobiinfer::with_neuron_lab(std::function<void(llama_context *)> run) {
     }
 }
 
+static int                                g_batch_size = BATCH_SIZE;
 static server_lab_runtime_state g_direct_lab_state;
 static std::atomic<bool>        g_direct_lab_abort { false };
+
+// Called off the dispatcher. Only signal cancellation here, never touch the direct context.
+extern "C" JNIEXPORT void JNICALL
+Java_com_mobiinfer_demo_monitor_NeuronProbe_nativeRequestLabAbort(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(g_moe_runtime_mtx);
+    if (g_moe_runtime) {
+        g_moe_runtime->requestLabAbort();
+    } else {
+        g_direct_lab_abort.store(true, std::memory_order_release);
+    }
+}
 
 std::string mobiinfer::run_neuron_lab_json(const std::string & op, const std::string & payload_json) {
     if (g_moe_runtime) {
@@ -551,7 +563,6 @@ std::string mobiinfer::run_neuron_lab_json(const std::string & op, const std::st
 }
 
 static std::string                        g_experts_path;
-static int                                g_batch_size = BATCH_SIZE;
 static llama_batch                        g_batch;
 static common_chat_templates_ptr          g_chat_templates;
 // Tool schemas (OpenAI-compatible JSON array) that the next system prompt
@@ -4460,6 +4471,8 @@ Java_com_mobiinfer_demo_LlamaEngine_nativeMoeStats(JNIEnv * env, jobject /*unuse
 }
 
 static void unload_native_state() {
+    g_direct_lab_state = {};
+    g_direct_lab_abort.store(false, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(g_residual_proj_mtx);
         g_residual_proj_path.clear();

@@ -198,18 +198,18 @@ llama_model_qwen35moe::graph::graph(const llama_model & model, const llm_graph_p
         if (hparams.is_recurrent(il)) {
             // Linear attention layer (gated delta net)
             cur = build_layer_attn_linear(inp->get_recr(), cur, il);
-            if (neuron_lab) {
-                cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_ATTN_OUT);
-            }
-            if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_attn_out &&
-                neuron_probe->wants_layer(il, (int32_t) n_transformer_layers) &&
-                (size_t) il < res->t_lab_attn_out.size()) {
-                res->t_lab_attn_out[(size_t) il] = cur;
-                ggml_build_forward_expand(gf, cur);
-            }
         } else {
             // Full attention layer
             cur = build_layer_attn(inp->get_attn(), cur, inp_pos, sections, il);
+        }
+        if (neuron_lab) {
+            cur = neuron_lab->apply_site(ctx0, cur, il, LLAMA_LAB_SITE_ATTN_OUT);
+        }
+        if (neuron_probe && neuron_probe->enabled && neuron_probe->capture_attn_out &&
+            neuron_probe->wants_layer(il, (int32_t) n_transformer_layers) &&
+            (size_t) il < res->t_lab_attn_out.size()) {
+            res->t_lab_attn_out[(size_t) il] = cur;
+            ggml_build_forward_expand(gf, cur);
         }
 
         if (params.residual_proj && params.residual_proj_scale != 0.0f) {
