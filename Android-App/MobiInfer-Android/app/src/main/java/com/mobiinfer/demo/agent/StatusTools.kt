@@ -100,7 +100,7 @@ enum class AccessKind(val title: String, val opens: String) {
     SHIZUKU("Shell commands through Shizuku", "Shizuku's question whether this app may use it. If Shizuku is not running, the Shizuku app opens instead."),
 
     /** The phone's Accessibility settings, where the app's control service is switched on. */
-    ACCESSIBILITY("Reading and operating the screen", "The phone's Accessibility settings, for the service \"MobiInfer Agent control\". Samsung may call it a restricted setting; the app's Permissions & access screen says how to allow that."),
+    ACCESSIBILITY("Reading and operating the screen", "The phone's Accessibility settings, for the service \"Rosa Agent control\". Samsung may call it a restricted setting; the app's Permissions & access screen says how to allow that."),
 
     /** The app's own Permissions & access screen, where the adb-only grants are shown with their commands. */
     LOGS("The phone's system log", "The app's Permissions & access screen, where the grant for logs is shown with the command that gives it over adb."),
@@ -109,7 +109,7 @@ enum class AccessKind(val title: String, val opens: String) {
     SETTINGS("The phone's system settings", "The app's Permissions & access screen, where the grant for settings is shown with the command that gives it over adb."),
 
     /** The phone's list of apps that may read notifications, where the agent's own listener is switched on. */
-    NOTIFICATIONS("Reading notifications", "The phone's Notification access settings, for the app \"MobiInfer Agent notifications\"."),
+    NOTIFICATIONS("Reading notifications", "The phone's Notification access settings, for the app \"Rosa Agent notifications\"."),
 
     /** The same screen, for everything else: the camera, the microphone and the rest. */
     ACCESS("Anything else on Permissions & access", "The app's Permissions & access screen.");

@@ -1,8 +1,8 @@
-# MobiInfer · Android App
+# Rosa · Android App
 
 [English](README.md) | **中文**
 
-**MobiInfer-Android** 自带的端侧 **Android** App。可**完全本地**在高通 **Hexagon NPU（HTP）** 上运行大型多模态模型——无服务器，数据不出设备。
+**Rosa**（原名 MobiInfer）是 **MobiInfer-Android** 仓库自带的端侧 **Android** App。可**完全本地**在高通 **Hexagon NPU（HTP）** 上运行大型多模态模型——无服务器，数据不出设备。
 
 > 部署与安装见仓库根目录的 **[部署指南 / DEPLOY.md](../DEPLOY.md)**；引擎能力与架构见 **[README](../README.md)**。
 

@@ -1156,7 +1156,7 @@ class ModelManagerActivity : AppCompatActivity() {
         )
         val snippet = LocalApiSnippetBuilder.buildSnippet(preset, spec)
         val copied = copyLocalApiTextToClipboard(
-            label = "MobiInfer $presetLabel",
+            label = "Rosa $presetLabel",
             content = snippet,
             sensitive = includeRealApiKey && authEnabled,
         )
@@ -1830,7 +1830,7 @@ class ModelManagerActivity : AppCompatActivity() {
             truncatedNotice = getString(R.string.export_chat_truncated_notice)
         )
         val copied = try {
-            clipboard.setPrimaryClip(ClipData.newPlainText("MobiInfer Diagnostics", safeText))
+            clipboard.setPrimaryClip(ClipData.newPlainText("Rosa Diagnostics", safeText))
             true
         } catch (e: RuntimeException) {
             Log.w(TAG, "Clipboard copy failed for diagnostic report", e)
@@ -1993,7 +1993,7 @@ class ModelManagerActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val report = latestReport ?: return@setOnClickListener
             getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("MobiInfer Benchmark", report.toMarkdownReport()))
+                ?.setPrimaryClip(ClipData.newPlainText("Rosa Benchmark", report.toMarkdownReport()))
             if (!isDestroyed && !isFinishing) {
                 Toast.makeText(this, R.string.benchmark_report_copied, Toast.LENGTH_SHORT).show()
             }
@@ -2089,7 +2089,7 @@ class ModelManagerActivity : AppCompatActivity() {
             )
             val copied = if (clipboard != null) {
                 try {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("MobiInfer Runtime Logs", safeLogs))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Rosa Runtime Logs", safeLogs))
                     true
                 } catch (_: RuntimeException) {
                     false

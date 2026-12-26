@@ -287,7 +287,7 @@ internal class LocalApiStatusCapsule(
         )
         val snippet = LocalApiSnippetBuilder.buildSnippet(preset, spec)
         val copied = copyTextToClipboard(
-            label = "MobiInfer $presetLabel",
+            label = "Rosa $presetLabel",
             content = snippet,
             sensitive = includeRealApiKey && authEnabled,
         )

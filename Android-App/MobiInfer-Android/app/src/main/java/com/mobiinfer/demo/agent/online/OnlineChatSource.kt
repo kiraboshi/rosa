@@ -84,7 +84,7 @@ internal object OnlineRequest {
             .url(address(url))
             .header("Authorization", "Bearer $key")
             .header("Accept", "text/event-stream")
-            .header("User-Agent", "MobiInfer-Agent/0.5 (Android)")
+            .header("User-Agent", "Rosa-Agent/0.5 (Android)")
             .post(body(request, settings).toRequestBody(JSON))
             .build()
 

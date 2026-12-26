@@ -142,7 +142,7 @@ class TrustToolsTest {
                         "model" to mapOf("kind" to "on_device", "id" to "qwen4-35b-a3b-q4k", "label" to "qwen4-35b-a3b-q4k"),
                         "promptTokens" to 6800, "completionTokens" to 112, "ok" to true,
                     ),
-                    "app" to "Kira's fork of MobiInfer for Android, version 0.5.12-debug, installed 2026-12-26 10:06",
+                    "app" to "Rosa for Android (kiraboshi/Rosa), version 0.5.12-debug, installed 2026-12-26 10:06",
                 )
             },
             route = { SelfKnowledge.Where.PHONE },
@@ -197,7 +197,7 @@ class TrustToolsTest {
                 "Answers now: the phone's own model; an online model is saved for this app.",
                 "Last call in the app: the phone's model read 6800 tokens of context and wrote 112.",
                 "Phone: Samsung SM-F971B named \"Kira's Z Fold8\", Android 17.",
-                "App: Kira's fork of MobiInfer for Android, version 0.5.12-debug, installed 2026-12-26 10:06.",
+                "App: Rosa for Android (kiraboshi/Rosa), version 0.5.12-debug, installed 2026-12-26 10:06.",
             ),
             text.lines(),
         )

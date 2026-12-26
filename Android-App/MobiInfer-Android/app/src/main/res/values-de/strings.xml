@@ -60,7 +60,7 @@
 <string name="local_api_loopback_label">Loopback</string>
 <string name="local_api_notification_channel_name">Local-API-Server</string>
 <string name="local_api_notification_channel_desc">Hält den Local-API-Server im Hintergrund einsatzbereit – Stopp mit nur einem Tipp</string>
-<string name="local_api_notification_title">MobiInfer Local API</string>
+<string name="local_api_notification_title">Rosa Local API</string>
 <string name="local_api_notification_mode_lan">LAN</string>
 <string name="local_api_notification_mode_loopback">Loopback</string>
 <string name="local_api_connect_computer">Computer verbinden</string>
@@ -90,19 +90,19 @@
 <string name="image_api_connect_details_lan">Computer im selben WLAN können http://%1$s:%2$s/v1/images/generations direkt aufrufen (oder per USB: adb forward tcp:%2$s tcp:%2$s)</string>
 <string name="image_api_notification_channel_name">Bild-Local-API-Server</string>
 <string name="image_api_notification_channel_desc">Hält den lokalen Bildgenerierungs-API-Server im Hintergrund einsatzbereit – Stopp mit nur einem Tipp</string>
-<string name="image_api_notification_title">MobiInfer Bild-API</string>
+<string name="image_api_notification_title">Rosa Bild-API</string>
 <string name="image_api_notif_generating">Bild wird generiert… · %1$d Anfragen</string>
 <string name="image_api_notif_idle_count">Leerlauf · %1$d Anfragen</string>
 <string name="image_api_capsule_idle">Bild-API %1$s · Leerlauf</string>
 <string name="image_api_capsule_idle_count">Bild-API %1$s · Leerlauf · %2$d Anfragen</string>
 <string name="image_api_capsule_generating">Bild-API %1$s · Generiert</string>
 <string name="model_desc_v47_npu">Multimodales Hexagon-Modell auf dem Gerät; Ein-Tipp-Download von Hauptmodell, Vision-Gewichten, DSpark-Draft und allen 40 Expert-Layern (35B-A3B)</string>
-<string name="app_name">MobiInfer</string>
-<string name="app_name_fork">MobiInfer Agent</string>
-<string name="app_title">MobiInfer</string>
-<string name="app_title_text">MobiInfer</string>
-<string name="welcome_title">Willkommen bei MobiInfer</string>
-<string name="welcome_title_text">Willkommen bei MobiInfer</string>
+<string name="app_name">Rosa</string>
+<string name="app_name_fork">Rosa Agent</string>
+<string name="app_title">Rosa</string>
+<string name="app_title_text">Rosa</string>
+<string name="welcome_title">Willkommen bei Rosa</string>
+<string name="welcome_title_text">Willkommen bei Rosa</string>
 <string name="welcome_desc">Ich kann dir helfen zu lernen, Inspiration zu finden und schneller zu arbeiten – und ich verstehe auch Bilder.</string>
 <string name="welcome_desc_text">Ich kann dir helfen zu lernen, Inspiration zu finden und schneller zu arbeiten – frag mich einfach alles.</string>
 <string name="suggestion_1">Privates Ausgabenbuch\nper SMS</string>
@@ -244,7 +244,7 @@
 <string name="video_frame_info">%1$s%2$s · %3$s · %4$d Bilder</string>
 <string name="download_preparing">Download wird vorbereitet…</string>
 <string name="download_complete_short">Download abgeschlossen</string>
-<string name="notification_download_title">MobiInfer Modell-Download</string>
+<string name="notification_download_title">Rosa Modell-Download</string>
 <string name="notification_channel_name">Modell-Download</string>
 <string name="notification_channel_desc">Zeigt den Fortschritt an, wenn MiniCPM-V-Modellgewichte im Hintergrund heruntergeladen werden</string>
 <string name="source_direct">Direkt</string>
@@ -498,7 +498,7 @@
 <string name="image_share">Teilen</string>
 <string name="image_share_title">Bild teilen</string>
 <string name="image_save_title">Bild speichern</string>
-<string name="image_save_message">Das Bild wird ins MobiInfer-Album in deiner Galerie kopiert.</string>
+<string name="image_save_message">Das Bild wird ins Rosa-Album in deiner Galerie kopiert.</string>
 <string name="image_save_confirm">Speichern</string>
 <string name="image_save_done_title">Gespeichert</string>
 <string name="image_save_done">Das Bild liegt jetzt in deiner Galerie.</string>
@@ -658,13 +658,13 @@
     <string name="agent_reload_summary">Plugins neu eingelesen: %1$d laufen, %2$d laufen nicht</string>
     <string name="agent_reload_no_tools">keine Tools</string>
     <string name="agent_reload_failed">Die Plugins konnten nicht eingelesen werden: %s</string>
-    <string name="agent_accessibility_label">MobiInfer-Agentensteuerung</string>
-    <string name="agent_accessibility_description">Lässt den MobiInfer-Agenten sehen, was auf dem Bildschirm ist, und für dich tippen, schreiben und wischen, und zwar nur, wenn du ihn darum bittest. Während er das tut, bleibt eine Markierung mit Stop-Knopf auf dem Bildschirm.</string>
+    <string name="agent_accessibility_label">Rosa-Agentensteuerung</string>
+    <string name="agent_accessibility_description">Lässt den Rosa-Agenten sehen, was auf dem Bildschirm ist, und für dich tippen, schreiben und wischen, und zwar nur, wenn du ihn darum bittest. Während er das tut, bleibt eine Markierung mit Stop-Knopf auf dem Bildschirm.</string>
     <string name="agent_shell_confirm_title">Einen Befehl auf diesem Telefon ausführen?</string>
     <string name="agent_shell_command">Befehl</string>
     <string name="agent_shell_always">%1$s-Befehle ohne Nachfragen erlauben</string>
     <string name="agent_shell_not_confirmed">Der Benutzer hat den Befehl nicht erlaubt.</string>
-    <string name="agent_control_text">MobiInfer bedient dieses Telefon</string>
+    <string name="agent_control_text">Rosa bedient dieses Telefon</string>
     <string name="agent_control_stop">Stopp</string>
     <string name="agent_control_channel">Agent: Gerätesteuerung</string>
     <string name="agent_control_notification_hint">Tippe auf Stopp, um zu beenden, was der Agent gerade tut.</string>
@@ -682,8 +682,8 @@
     <string name="agent_access_copy">Kopieren</string>
     <string name="agent_access_copied">Kopiert</string>
     <string name="agent_access_open_accessibility">Bedienungshilfen öffnen</string>
-    <string name="agent_access_service_on">Der Dienst „MobiInfer-Agentensteuerung“ ist eingeschaltet.</string>
-    <string name="agent_access_service_off">Der Dienst „MobiInfer-Agentensteuerung“ ist ausgeschaltet.</string>
+    <string name="agent_access_service_on">Der Dienst „Rosa-Agentensteuerung“ ist eingeschaltet.</string>
+    <string name="agent_access_service_off">Der Dienst „Rosa-Agentensteuerung“ ist ausgeschaltet.</string>
     <string name="agent_access_restricted_hint">Nennt Android dies eine eingeschränkte Einstellung, öffne die App-Infos, tippe auf das Menü (⋮) und erlaube eingeschränkte Einstellungen.</string>
     <string name="agent_access_screen_service">Bildschirmbilder kommen über den Steuerungsdienst.</string>
     <string name="agent_access_screen_shizuku">Bildschirmbilder kommen über Shizuku.</string>
@@ -742,7 +742,7 @@
     <string name="assistant_hint">Fragen oder auftragen…</string>
     <string name="assistant_empty">Gib mir eine Aufgabe. Dieses Gespräch bleibt zwischen Apps bestehen.</string>
     <string name="assistant_older">Frühere Nachrichten sind in der App.</string>
-    <string name="assistant_open_app">MobiInfer öffnen</string>
+    <string name="assistant_open_app">Rosa öffnen</string>
     <string name="assistant_close">Schließen</string>
     <string name="assistant_status_ready">Bereit</string>
     <string name="assistant_status_thinking">Denke nach…</string>
@@ -753,7 +753,7 @@
     <string name="assistant_status_waiting">Wartet auf dich</string>
     <string name="assistant_queued">Eingereiht. Es wird gesendet, sobald der Agent fertig ist.</string>
     <string name="assistant_new_thread">Neues Gespräch. Das letzte ist in der Liste.</string>
-    <string name="assistant_opening_app">MobiInfer wird geöffnet, um das Modell zu laden…</string>
+    <string name="assistant_opening_app">Rosa wird geöffnet, um das Modell zu laden…</string>
     <string name="assistant_unavailable">Die App ließ sich nicht öffnen.</string>
     <string name="assistant_unsaved">Das Gespräch konnte nicht gespeichert werden. Prüfe den Speicher des Telefons.</string>
 <string name="update_available_title">Version %1$s ist verfügbar</string>
@@ -825,7 +825,7 @@
 <string name="export_chat_copied_fallback_toast">Chat-Markdown in die Zwischenablage kopiert</string>
 <string name="export_chat_copied_too_large_toast">Der Chat ist lang; Markdown wurde in die Zwischenablage kopiert</string>
 <string name="export_chat_copy_failed_toast">Export fehlgeschlagen: Kopieren in die Zwischenablage nicht möglich</string>
-<string name="export_chat_default_title">MobiInfer Chat-Export</string>
+<string name="export_chat_default_title">Rosa Chat-Export</string>
 <string name="export_chat_label_model">Modell</string>
 <string name="export_chat_label_exported_at">Exportiert</string>
 <string name="export_chat_label_user">Du</string>
@@ -837,7 +837,7 @@
 <string name="export_chat_label_generated_image">Generiertes Bild</string>
 <string name="export_chat_truncated_notice">... (Export aufgrund des Längenlimits gekürzt)</string>
 <string name="diagnostics_export">Diagnose exportieren</string>
-<string name="diagnostics_export_subject">MobiInfer-Diagnosebericht</string>
+<string name="diagnostics_export_subject">Rosa-Diagnosebericht</string>
 <string name="diagnostics_export_chooser_title">Diagnosebericht teilen</string>
 <string name="diagnostics_copied_fallback_toast">Bereinigter Diagnosebericht wurde in die Zwischenablage kopiert</string>
 <string name="diagnostics_export_failed_toast">Diagnosebericht konnte nicht exportiert werden</string>
@@ -857,7 +857,7 @@
 <string name="orphaned_models_clean_done">%1$d veraltete Ordner bereinigt, %2$s freigegeben</string>
 <string name="orphaned_models_clean_empty">Keine veralteten, ungenutzten Modellordner gefunden</string>
 <string name="crash_upload_prompt_title">Absturz beim letzten Start erkannt</string>
-<string name="crash_upload_prompt_message">MobiInfer wurde beim letzten Start unerwartet beendet:\n%1$s\n\nDürfen wir das bereinigte Absturz- und Diagnoseprotokoll an %2$s senden, um das Problem zu analysieren und zu beheben?\n\nEs werden nur Geräte-/OS-/App-Infos und Absturzspuren übertragen — niemals deine Chat-Nachrichten oder persönlichen Dateien.</string>
+<string name="crash_upload_prompt_message">Rosa wurde beim letzten Start unerwartet beendet:\n%1$s\n\nDürfen wir das bereinigte Absturz- und Diagnoseprotokoll an %2$s senden, um das Problem zu analysieren und zu beheben?\n\nEs werden nur Geräte-/OS-/App-Infos und Absturzspuren übertragen — niemals deine Chat-Nachrichten oder persönlichen Dateien.</string>
 <string name="crash_upload_action_upload">Protokoll hochladen</string>
 <string name="crash_upload_action_preview">Protokoll ansehen</string>
 <string name="crash_upload_action_dismiss">Verwerfen</string>
@@ -876,7 +876,7 @@
 
     <!-- One-time first-launch compatibility notice for Snapdragon 8 Gen 1 / 2 / 3 devices -->
     <string name="legacy_snapdragon_notice_title">Hinweis zur Gerätekompatibilität</string>
-    <string name="legacy_snapdragon_notice_message">MobiInfer unterstützt derzeit Snapdragon-Flaggschiff-Plattformen der 4. bis 6. Generation (Snapdragon 8 Elite / Gen 5 / Gen 6).\n\nDein aktuelles Gerät ist %1$s. Es unterstützt die Inferenz möglicherweise nicht und kann während der Inferenz abstürzen.</string>
+    <string name="legacy_snapdragon_notice_message">Rosa unterstützt derzeit Snapdragon-Flaggschiff-Plattformen der 4. bis 6. Generation (Snapdragon 8 Elite / Gen 5 / Gen 6).\n\nDein aktuelles Gerät ist %1$s. Es unterstützt die Inferenz möglicherweise nicht und kann während der Inferenz abstürzen.</string>
     <string name="legacy_snapdragon_notice_ok">Verstanden</string>
     <string name="legacy_snapdragon_device_with_model">%1$s (%2$s)</string>
     <string name="legacy_snapdragon_chip_8_gen_1">Snapdragon 8 Gen 1 / SM8450</string>
@@ -1164,6 +1164,6 @@
     <string name="agent_access_listener_on">Der Benachrichtigungszugriff ist an: Die App vermerkt, was andere Apps posten.</string>
     <string name="agent_access_listener_off">Der Benachrichtigungszugriff ist aus: Es werden keine Benachrichtigungen vermerkt.</string>
     <string name="agent_access_open_notifications">Benachrichtigungszugriff öffnen</string>
-    <string name="agent_listener_label">MobiInfer-Agentenbenachrichtigungen</string>
+    <string name="agent_listener_label">Rosa-Agentenbenachrichtigungen</string>
     <string name="tool_panel_replaced">Dieses Panel wurde unten durch ein neueres ersetzt.</string>
 </resources>

@@ -1,8 +1,8 @@
 <div align="center">
 
 <h1 align="center">
-  <img src="Android-App/MobiInfer-Android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="64" height="64" alt="MobiInfer App 图标" />
-  MobiInfer · Android
+  <img src="Android-App/MobiInfer-Android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="64" height="64" alt="Rosa App 图标" />
+  Rosa · Android
 </h1>
 
 
@@ -52,7 +52,9 @@
 
 > 用骁龙手机 Hexagon NPU 跑 35B-A3B 级 MoE；
 
-MobiInfer-Android 引入完整的 **Qualcomm Hexagon NPU 后端**，在骁龙手机上打通**端侧大 MoE 模型**完整路径（专家预取调度、DFlash2 / DSpark 投机采样与**弹性专家缓存**）
+Rosa 引入完整的 **Qualcomm Hexagon NPU 后端**，在骁龙手机上打通**端侧大 MoE 模型**完整路径（专家预取调度、DFlash2 / DSpark 投机采样与**弹性专家缓存**）
+
+> Rosa 是新的产品名称（原名 MobiInfer）；仓库名、应用 ID（`com.mobiinfer.demo`）、原生库名和 APK 文件名仍保留 MobiInfer 标识，以保持现有安装与下载路径兼容。
 
 仓库提供[Android 应用安装包](https://github.com/IPADS-SAI/Mobiinfer-Android/releases)和源码（`Android-App/`），安装后即可在手机上直接使用。
 
@@ -194,7 +196,7 @@ adb install -r MobiInfer-Android-<version>.apk
 下载完成后，在 **模型管理** 中选中该模型进入对话，直接输入文字，或附图提问。
 
 ### 交流与问题反馈
-MobiInfer正在持续迭代中，欢迎大家加入**内测微信群**向我们反馈问题，也欢迎大家交流端侧技术。
+Rosa 正在持续迭代中，欢迎大家加入**内测微信群**向我们反馈问题，也欢迎大家交流端侧技术。
 
 <img width="450" height="680" alt="image" src="https://github.com/user-attachments/assets/390f8f47-2312-4228-871b-9fb71e28e210" />
 

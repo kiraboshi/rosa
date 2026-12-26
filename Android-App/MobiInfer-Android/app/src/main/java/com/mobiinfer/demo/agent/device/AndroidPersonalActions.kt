@@ -266,7 +266,7 @@ class AndroidPersonalActions(private val context: Context) : PersonalActions {
         return when {
             photo != null -> Photo(ContentBlock.Image(photo.base64, "image/jpeg"), photo.file.absolutePath)
             // Android keeps an app in the background from opening a screen; the bubble's panel counts as being in front.
-            !outcome.opened -> throw IllegalStateException("The camera could not be opened: MobiInfer has to be in front on the phone, or its assistant bubble's panel open")
+            !outcome.opened -> throw IllegalStateException("The camera could not be opened: Rosa has to be in front on the phone, or its assistant bubble's panel open")
             else -> null
         }
     }
@@ -314,7 +314,7 @@ class AndroidPersonalActions(private val context: Context) : PersonalActions {
         val outcome = AgentCaptureActivity.speech(app, seconds)
         val heard = outcome.value as? String
         if (!outcome.opened && heard == null) {
-            throw IllegalStateException("The microphone could not be opened: MobiInfer has to be in front on the phone, or its assistant bubble's panel open")
+            throw IllegalStateException("The microphone could not be opened: Rosa has to be in front on the phone, or its assistant bubble's panel open")
         }
         return heard
     }

@@ -117,7 +117,7 @@ class BenchmarkReportTest {
         )
 
         val md = report.toMarkdownReport()
-        assertTrue(md.contains("### MobiInfer On-Device Benchmark"))
+        assertTrue(md.contains("### Rosa On-Device Benchmark"))
         assertTrue(md.contains("Model \\| Pro (`model-pro`)"))
         assertTrue(md.contains("`n_ctx=16384`, `budget=8000 MB`"))
         assertTrue(md.contains("**500.0 tok/s** (200 tok)"))

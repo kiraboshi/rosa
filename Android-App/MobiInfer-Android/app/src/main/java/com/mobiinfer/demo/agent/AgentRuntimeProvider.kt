@@ -470,12 +470,12 @@ object AgentRuntimeProvider {
 
                     AccessKind.ACCESSIBILITY -> {
                         app.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        "The phone's Accessibility settings were opened, for the service \"MobiInfer Agent control\"."
+                        "The phone's Accessibility settings were opened, for the service \"Rosa Agent control\"."
                     }
 
                     AccessKind.NOTIFICATIONS -> {
                         NotificationInbox.openSettings(app)
-                        "The phone's Notification access settings were opened. The user has to allow \"MobiInfer Agent notifications\" there; try the tool again once they have."
+                        "The phone's Notification access settings were opened. The user has to allow \"Rosa Agent notifications\" there; try the tool again once they have."
                     }
 
                     else -> {

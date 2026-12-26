@@ -599,8 +599,8 @@ class ImageLocalApiServerTest {
             ImageApiForegroundService.parseAction("com.example.OTHER"),
         )
         assertEquals(
-            "MobiInfer Image API · http://127.0.0.1:8081/v1",
-            ImageApiForegroundService.buildNotificationTitle("MobiInfer Image API", "http://127.0.0.1:8081/v1"),
+            "Rosa Image API · http://127.0.0.1:8081/v1",
+            ImageApiForegroundService.buildNotificationTitle("Rosa Image API", "http://127.0.0.1:8081/v1"),
         )
         assertEquals(
             "MOSS-Image Q4 · Loopback",

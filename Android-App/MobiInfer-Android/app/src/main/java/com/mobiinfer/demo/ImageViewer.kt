@@ -20,13 +20,13 @@ import java.util.concurrent.Executors
  *
  * Saving goes through MediaStore so no storage permission is needed on any
  * supported Android version: the PNG is copied into
- * Pictures/MobiInfer and a content:// URI handed back for the toast/share
+ * Pictures/Rosa and a content:// URI handed back for the toast/share
  * action.
  */
 object ImageViewer {
 
     private const val TAG = "ImageViewer"
-    private const val ALBUM = "MobiInfer"
+    private const val ALBUM = "Rosa"
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "image-save").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
 
@@ -69,7 +69,7 @@ object ImageViewer {
             try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, bounds)
-                val name = "MobiInfer_${System.currentTimeMillis()}.png"
+                val name = "Rosa_${System.currentTimeMillis()}.png"
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -123,7 +123,7 @@ object ImageViewer {
         io.execute {
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Cannot create $dir")
-                val dest = File(dir, "MobiInfer_${System.currentTimeMillis()}.png")
+                val dest = File(dir, "Rosa_${System.currentTimeMillis()}.png")
                 File(path).copyTo(dest)
                 // Make the file show up in the gallery app immediately.
                 android.media.MediaScannerConnection.scanFile(

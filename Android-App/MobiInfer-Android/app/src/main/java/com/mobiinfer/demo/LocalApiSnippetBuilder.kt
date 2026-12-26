@@ -59,7 +59,7 @@ object LocalApiSnippetBuilder {
             appendLine("  \"model\": ${jsonString("mobiinfer/$modelId")},")
             appendLine("  \"provider\": {")
             appendLine("    \"mobiinfer\": {")
-            appendLine("      \"name\": \"MobiInfer Local\",")
+            appendLine("      \"name\": \"Rosa Local\",")
             appendLine("      \"npm\": \"@ai-sdk/openai-compatible\",")
             appendLine("      \"options\": {")
             appendLine("        \"baseURL\": ${jsonString(baseUrl)},")
@@ -112,7 +112,7 @@ object LocalApiSnippetBuilder {
         val baseUrl = normalizeBaseUrl(spec.baseUrl)
         val modelId = normalizeModelId(spec.modelId)
         val endpoint = "$baseUrl/chat/completions"
-        val payload = "{\"model\":${jsonString(modelId)},\"messages\":[{\"role\":\"user\",\"content\":\"Hello from MobiInfer!\"}],\"max_tokens\":64}"
+        val payload = "{\"model\":${jsonString(modelId)},\"messages\":[{\"role\":\"user\",\"content\":\"Hello from Rosa!\"}],\"max_tokens\":64}"
 
         return buildString {
             append("curl -sS -X POST ")

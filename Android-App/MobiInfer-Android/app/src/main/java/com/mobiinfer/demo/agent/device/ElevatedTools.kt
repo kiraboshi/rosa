@@ -321,7 +321,7 @@ class ElevatedTools(
         const val MAX_OUTPUT = 6000
 
         const val SERVICE_OFF =
-            "The agent cannot operate the screen: the \"MobiInfer Agent control\" accessibility service is off. " +
+            "The agent cannot operate the screen: the \"Rosa Agent control\" accessibility service is off. " +
                 "request_access (for \"accessibility\") opens the right screen for the user, after asking them."
 
         const val NO_BANNER =
@@ -329,7 +329,7 @@ class ElevatedTools(
                 "Ask the user to allow notifications, or \"Appear on top\", for the app."
 
         const val NO_SCREENSHOT =
-            "No screenshot could be taken. The user can switch on the \"MobiInfer Agent control\" accessibility service, " +
+            "No screenshot could be taken. The user can switch on the \"Rosa Agent control\" accessibility service, " +
                 "or start Shizuku; the app's Permissions & access screen shows both."
 
         const val SHELL_NOT_INSTALLED =

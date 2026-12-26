@@ -59,7 +59,7 @@
     <string name="local_api_loopback_label">Loopback</string>
     <string name="local_api_notification_channel_name">Local API Server</string>
     <string name="local_api_notification_channel_desc">Keeps the Local API server responsive in the background with a 1-tap Stop action</string>
-    <string name="local_api_notification_title">MobiInfer Local API</string>
+    <string name="local_api_notification_title">Rosa Local API</string>
     <string name="local_api_notification_mode_lan">LAN</string>
     <string name="local_api_notification_mode_loopback">Loopback</string>
     <string name="local_api_connect_computer">Connect a computer</string>
@@ -89,7 +89,7 @@
     <string name="image_api_connect_details_lan">Computers on the same Wi-Fi can call http://%1$s:%2$s/v1/images/generations directly (or via USB: adb forward tcp:%2$s tcp:%2$s)</string>
     <string name="image_api_notification_channel_name">Image Local API Server</string>
     <string name="image_api_notification_channel_desc">Keeps the Image Generation Local API server responsive in the background with a 1-tap Stop action</string>
-    <string name="image_api_notification_title">MobiInfer Image API</string>
+    <string name="image_api_notification_title">Rosa Image API</string>
     <string name="image_api_notif_generating">Generating image… · %1$d reqs</string>
     <string name="image_api_notif_idle_count">Idle · %1$d reqs</string>
     <string name="image_api_capsule_idle">Image API %1$s · Idle</string>
@@ -97,12 +97,12 @@
     <string name="image_api_capsule_generating">Image API %1$s · Generating</string>
     <string name="model_desc_v47_npu">On-device Hexagon multimodal model; one-tap download of the main model, vision weights, DSpark draft and all 40 expert layers (35B-A3B)</string>
 
-    <string name="app_name">MobiInfer</string>
-    <string name="app_name_fork">MobiInfer Agent</string>
-    <string name="app_title">MobiInfer</string>
-    <string name="app_title_text">MobiInfer</string>
-    <string name="welcome_title">Welcome to MobiInfer</string>
-    <string name="welcome_title_text">Welcome to MobiInfer</string>
+    <string name="app_name">Rosa</string>
+    <string name="app_name_fork">Rosa Agent</string>
+    <string name="app_title">Rosa</string>
+    <string name="app_title_text">Rosa</string>
+    <string name="welcome_title">Welcome to Rosa</string>
+    <string name="welcome_title_text">Welcome to Rosa</string>
 
     <string name="welcome_desc">I can help you learn, get inspired, and work faster — and I can also understand images for you.</string>
     <string name="welcome_desc_text">I can help you learn, get inspired, and work faster — ask me anything.</string>
@@ -265,7 +265,7 @@
     <!-- ModelDownloadService / notification -->
     <string name="download_preparing">Preparing download…</string>
     <string name="download_complete_short">Download complete</string>
-    <string name="notification_download_title">MobiInfer Model Download</string>
+    <string name="notification_download_title">Rosa Model Download</string>
     <string name="notification_channel_name">Model Download</string>
     <string name="notification_channel_desc">Shows progress when downloading MiniCPM-V model weights in the background</string>
 
@@ -536,7 +536,7 @@
     <string name="image_share">Share</string>
     <string name="image_share_title">Share image</string>
     <string name="image_save_title">Save image</string>
-    <string name="image_save_message">The picture is copied to the MobiInfer album in your gallery.</string>
+    <string name="image_save_message">The picture is copied to the Rosa album in your gallery.</string>
     <string name="image_save_confirm">Save</string>
     <string name="image_save_done_title">Saved</string>
     <string name="image_save_done">The picture is in your gallery now.</string>
@@ -699,13 +699,13 @@
     <string name="agent_reload_summary">Plugins read again: %1$d running, %2$d not running</string>
     <string name="agent_reload_no_tools">no tools</string>
     <string name="agent_reload_failed">The plugins could not be read: %s</string>
-    <string name="agent_accessibility_label">MobiInfer Agent control</string>
-    <string name="agent_accessibility_description">Lets the MobiInfer agent see what is on screen and tap, type and swipe for you, only when you ask it to. A mark with a Stop button stays on screen while it does.</string>
+    <string name="agent_accessibility_label">Rosa Agent control</string>
+    <string name="agent_accessibility_description">Lets the Rosa agent see what is on screen and tap, type and swipe for you, only when you ask it to. A mark with a Stop button stays on screen while it does.</string>
     <string name="agent_shell_confirm_title">Run a command on this phone?</string>
     <string name="agent_shell_command">Command</string>
     <string name="agent_shell_always">Allow %1$s commands without asking</string>
     <string name="agent_shell_not_confirmed">The user did not allow the command.</string>
-    <string name="agent_control_text">MobiInfer is operating this phone</string>
+    <string name="agent_control_text">Rosa is operating this phone</string>
     <string name="agent_control_stop">Stop</string>
     <string name="agent_control_channel">Agent device control</string>
     <string name="agent_control_notification_hint">Tap Stop to end what the agent is doing.</string>
@@ -723,8 +723,8 @@
     <string name="agent_access_copy">Copy</string>
     <string name="agent_access_copied">Copied</string>
     <string name="agent_access_open_accessibility">Open Accessibility settings</string>
-    <string name="agent_access_service_on">The “MobiInfer Agent control” service is on.</string>
-    <string name="agent_access_service_off">The “MobiInfer Agent control” service is off.</string>
+    <string name="agent_access_service_on">The “Rosa Agent control” service is on.</string>
+    <string name="agent_access_service_off">The “Rosa Agent control” service is off.</string>
     <string name="agent_access_restricted_hint">If Android calls this a restricted setting, open App info, tap the menu (⋮) and allow restricted settings first.</string>
     <string name="agent_access_screen_service">Pictures of the screen come through the control service.</string>
     <string name="agent_access_screen_shizuku">Pictures of the screen come through Shizuku.</string>
@@ -783,7 +783,7 @@
     <string name="assistant_hint">Ask or instruct…</string>
     <string name="assistant_empty">Give me a task. I keep this conversation between apps.</string>
     <string name="assistant_older">Earlier messages are in the app.</string>
-    <string name="assistant_open_app">Open MobiInfer</string>
+    <string name="assistant_open_app">Open Rosa</string>
     <string name="assistant_close">Close</string>
     <string name="assistant_status_ready">Ready</string>
     <string name="assistant_status_thinking">Thinking…</string>
@@ -794,7 +794,7 @@
     <string name="assistant_status_waiting">Waiting for you</string>
     <string name="assistant_queued">Queued. It is sent once the agent has finished what it is doing.</string>
     <string name="assistant_new_thread">New conversation. The last one is in the history.</string>
-    <string name="assistant_opening_app">Opening MobiInfer to load the model…</string>
+    <string name="assistant_opening_app">Opening Rosa to load the model…</string>
     <string name="assistant_unavailable">The app could not be opened.</string>
     <string name="assistant_unsaved">The conversation could not be saved. Check the phone\'s storage.</string>
     <string name="update_available_title">Version %1$s is available</string>
@@ -878,7 +878,7 @@
     <string name="export_chat_copied_fallback_toast">Copied chat Markdown to clipboard</string>
     <string name="export_chat_copied_too_large_toast">Conversation is long; copied Markdown to clipboard</string>
     <string name="export_chat_copy_failed_toast">Export failed: unable to copy to clipboard</string>
-    <string name="export_chat_default_title">MobiInfer Chat Export</string>
+    <string name="export_chat_default_title">Rosa Chat Export</string>
     <string name="export_chat_label_model">Model</string>
     <string name="export_chat_label_exported_at">Exported</string>
     <string name="export_chat_label_user">User</string>
@@ -892,7 +892,7 @@
 
     <!-- Diagnostic report export & multi-share -->
     <string name="diagnostics_export">Export Diagnostics</string>
-    <string name="diagnostics_export_subject">MobiInfer Diagnostic Report</string>
+    <string name="diagnostics_export_subject">Rosa Diagnostic Report</string>
     <string name="diagnostics_export_chooser_title">Share Diagnostic Report</string>
     <string name="diagnostics_copied_fallback_toast">Copied sanitized diagnostic report to clipboard</string>
     <string name="diagnostics_export_failed_toast">Failed to export diagnostic report</string>
@@ -918,7 +918,7 @@
 
     <!-- Opt-in crash & diagnostic log upload prompt on restart -->
     <string name="crash_upload_prompt_title">Previous crash detected</string>
-    <string name="crash_upload_prompt_message">MobiInfer exited unexpectedly on the previous run:\n%1$s\n\nMay we upload the sanitized crash and diagnostic log to %2$s to help diagnose and fix the issue?\n\nOnly device/OS/app info and crash traces are included — never your chat messages or personal files.</string>
+    <string name="crash_upload_prompt_message">Rosa exited unexpectedly on the previous run:\n%1$s\n\nMay we upload the sanitized crash and diagnostic log to %2$s to help diagnose and fix the issue?\n\nOnly device/OS/app info and crash traces are included — never your chat messages or personal files.</string>
     <string name="crash_upload_action_upload">Upload log</string>
     <string name="crash_upload_action_preview">Preview log</string>
     <string name="crash_upload_action_dismiss">Dismiss</string>
@@ -935,7 +935,7 @@
 
     <!-- One-time first-launch compatibility notice for Snapdragon 8 Gen 1 / 2 / 3 devices -->
     <string name="legacy_snapdragon_notice_title">Device compatibility notice</string>
-    <string name="legacy_snapdragon_notice_message">MobiInfer currently supports 4th to 6th Gen Snapdragon flagship platforms (Snapdragon 8 Elite / Gen 5 / Gen 6).\n\nYour current device is %1$s, which may not support inference and may crash during inference.</string>
+    <string name="legacy_snapdragon_notice_message">Rosa currently supports 4th to 6th Gen Snapdragon flagship platforms (Snapdragon 8 Elite / Gen 5 / Gen 6).\n\nYour current device is %1$s, which may not support inference and may crash during inference.</string>
     <string name="legacy_snapdragon_notice_ok">Got it</string>
     <string name="legacy_snapdragon_device_with_model">%1$s (%2$s)</string>
     <string name="legacy_snapdragon_chip_8_gen_1">Snapdragon 8 Gen 1 / SM8450</string>
@@ -1222,6 +1222,6 @@
     <string name="agent_access_listener_on">Notification access is on: the app notes what other apps post.</string>
     <string name="agent_access_listener_off">Notification access is off: no notifications are noted.</string>
     <string name="agent_access_open_notifications">Open Notification access</string>
-    <string name="agent_listener_label">MobiInfer Agent notifications</string>
+    <string name="agent_listener_label">Rosa Agent notifications</string>
     <string name="tool_panel_replaced">This panel was replaced by a newer one below.</string>
 </resources>

@@ -56,7 +56,7 @@ internal class SelfFacts(
     fun installed(): String? = try {
         val info = app.packageManager.getPackageInfo(app.packageName, 0)
         val at = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(info.lastUpdateTime))
-        "Kira's fork of MobiInfer for Android (kira-rose/Mobiinfer-Android), version ${info.versionName}, installed $at"
+        "Rosa for Android (kiraboshi/Rosa), version ${info.versionName}, installed $at"
     } catch (_: Exception) {
         null
     }

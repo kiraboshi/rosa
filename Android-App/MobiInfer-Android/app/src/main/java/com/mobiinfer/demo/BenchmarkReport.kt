@@ -104,7 +104,7 @@ data class BenchmarkReport(
         val thermStr = thermalSummary ?: "N/A"
 
         val md = buildString {
-            append("### MobiInfer On-Device Benchmark\n\n")
+            append("### Rosa On-Device Benchmark\n\n")
             append("| Metric | Value |\n")
             append("| --- | --- |\n")
             append("| Model | ").append(escapeMarkdownCell(modelName)).append(" (`").append(escapeMarkdownCell(modelId)).append("`) |\n")

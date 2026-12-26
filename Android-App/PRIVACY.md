@@ -1,10 +1,10 @@
-# Privacy Policy for MobiInfer
+# Privacy Policy for Rosa
 
 **Last updated: April 2026**
 
 ## Overview
 
-MobiInfer ("the App") is an on-device multimodal large language model
+Rosa ("the App", formerly MobiInfer) is an on-device multimodal large language model
 demonstration application. The App performs all AI inference locally on your
 device. We do not collect, store, or transmit any personal data to our servers.
 
