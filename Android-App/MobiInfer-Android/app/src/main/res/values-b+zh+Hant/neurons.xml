@@ -36,7 +36,7 @@
     <string name="lab_working">本機執行中…</string>
     <string name="lab_long">請將提示詞縮短至 64 個詞元以內（含特殊詞元）。</string>
     <string name="lab_busy">請等待本機推論結束後重試。</string>
-    <string name="lab_unavailable">請使用權重常駐記憶體的本機模型。串流載入專家的模型僅支援即時擷取。</string>
+    <string name="lab_unavailable">請載入支援神經元實驗室的本機模型。</string>
     <string name="lab_route">所選路由槽的專家發生變化。請嘗試僅修改一層。</string>
     <string name="lab_failed">實驗失敗。請減少修改項或切換模型。</string>
     <string name="lab_original">原始輸出 · 最多貪婪生成 8 個詞元</string>

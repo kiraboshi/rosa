@@ -96,4 +96,15 @@ With the local model idle, open **Neuron analysis → Neuron Laboratory**. Enter
 
 Both runs continue greedily for up to eight tokens. Identical text can still hide a shift in next-token probabilities. The table includes both winning tokens and the largest probability changes. Total variation distance measures the shift across the entire vocabulary, from 0% for identical distributions to 100% for disjoint ones. Layer bars show the root-mean-square difference in the last prompt row of available block outputs, scaled to the largest difference. These are measurements for this prompt, not a general interpretation of a neuron.
 
-The lab runs on the local direct engine and uses the loaded weights without modifying the model file or the chat cache. The server runtime with streamed expert weights supports live capture only. Experiments occupy the inference worker until they finish.
+The lab uses the loaded local weights without modifying the model file or the chat cache. With streamed experts the experiment runs on the inference worker only when all slots are idle. Experiments occupy that worker until they finish. Rebuild the native libraries to enable this support.
+
+### Agent tools
+
+In an Agent conversation, try asking “Inspect the strongest neuron for ‘The capital of France is’, switch it off for one comparison, and show me which next-token probabilities changed.”
+
+The agent can call `load_tools` with `{"group":"neurons"}`. The tools stay available in that conversation.
+
+- `inspect_neurons` takes a raw `prompt` and optional `layer`, `slot` and `index`. It reports the strongest captured row matching the filters, its signed top activations and a model session number. Use slot `-1` to select a dense or shared row.
+- `compare_neurons` takes the same `prompt`, the returned `session` and one to eight distinct `changes`. Each change has a `layer`, `index`, optional routed `slot` and a `gain` of `off`, `half`, `double` or `invert`. It reports both completions, next-token probabilities, total variation, actual activation changes and up to eight layers with the largest RMS differences. Inspect again if the model reloads.
+
+The tools always measure the loaded local model. They evaluate the supplied prompt separately from the agent’s ongoing generation. Tool arguments and results become part of the conversation and can reach the configured provider in an online chat.

@@ -10,6 +10,7 @@
 #include <vector>
 
 class llama_kv_snapshot_store;
+struct llama_context;
 
 // One restored conversation turn: role is "system" / "user" / "assistant";
 // images are raw encoded bytes (png/jpeg) attached to a user turn, in the
@@ -114,6 +115,7 @@ public:
     std::string lastError() const;
     void setThinking(bool enabled);
     void setSamplingTemperature(float temp);
+    void runWhenIdle(std::function<void(llama_context *)> callback);
     bool setResidualProjection(const std::string & path, float scale);
     bool setImageTokenLimits(int min_tokens, int max_tokens);
     void setSystemPrompt(const std::string & text);

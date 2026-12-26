@@ -481,15 +481,23 @@ static float                              g_residual_proj_scale = 0.0f;
 
 static llama_model                      * g_model;
 
-// Called only on LlamaEngine's serialized dispatcher while the direct model
-// is idle. Server-owned streamed expert models do not populate g_model.
-llama_model * mobiinfer::neuron_lab_model() {
-    return g_model;
-}
 static llama_context                    * g_context;
 static bool                               g_moe = false;
 static std::mutex                         g_moe_runtime_mtx;
 static std::unique_ptr<MoeRuntime>        g_moe_runtime;
+
+// The llama dispatcher serializes this call with model teardown. Streamed
+// experts must also run on the server worker, between inference requests.
+void mobiinfer::with_neuron_lab(std::function<void(llama_context *)> run) {
+    if (g_moe_runtime) {
+        g_moe_runtime->runWhenIdle(std::move(run));
+    } else if (g_context) {
+        run(g_context);
+    } else {
+        throw std::runtime_error("unavailable");
+    }
+}
+
 static std::string                        g_experts_path;
 static int                                g_batch_size = BATCH_SIZE;
 static llama_batch                        g_batch;

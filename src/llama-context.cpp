@@ -59,9 +59,12 @@ static bool q4_target_split_fence(ggml_tensor *, bool, void *) { return false; }
 
 llama_context::llama_context(
         const llama_model & model,
-              llama_context_params params) :
+              llama_context_params params,
+              llama_context * idle_owner) :
     model(model),
-    moe_slots((params.ctx_type != LLAMA_CONTEXT_TYPE_MTP && model.moe_slot_bank_enabled()) ? std::make_unique<llama_moe_slot_runtime>(model) : nullptr),
+    moe_slots(idle_owner ? idle_owner->moe_slots :
+        (params.ctx_type != LLAMA_CONTEXT_TYPE_MTP && model.moe_slot_bank_enabled()) ?
+            std::make_shared<llama_moe_slot_runtime>(model) : nullptr),
     cvec(std::make_unique<llama_adapter_cvec>()),
     loras(std::make_unique<llama_adapter_loras>()),
     balloc(std::make_unique<llama_batch_allocr>(model.hparams.n_pos_per_embd())) {
@@ -115,6 +118,7 @@ llama_context::llama_context(
         cparams.n_rs_seq = 0;
     }
 
+    cparams.whole_expert_activations     = idle_owner != nullptr;
     cparams.embeddings                  = params.embeddings;
     cparams.embeddings_masked           = false;
     cparams.embeddings_pre_norm         = false;
@@ -563,7 +567,7 @@ llama_context::llama_context(
 
     // Overlap Cold Chunk 0 ION delta-bank allocation + FastRPC mapping with post-load
     // startup / tokenization (safe after sched_reserve(); released on Decode Step 1).
-    if (moe_slots) {
+    if (moe_slots && !idle_owner) {
         moe_slots->prealloc_pf_delta_pool_async();
     }
 }
@@ -8055,6 +8059,28 @@ bool llama_context_kv_ensure_resident(llama_context * ctx) {
 
 void llama_set_embeddings(llama_context * ctx, bool embeddings) {
     ctx->set_embeddings(embeddings);
+}
+
+void llama_with_scratch_context(llama_context * owner, llama_context_params params,
+                                const std::function<void(llama_context *)> & run) {
+    // Streamed models allow a single expert bank per model. Drain all work and
+    // discard cached graphs before a scratch graph can move any window bindings.
+    if (!owner || !params.n_ubatch || params.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT) {
+        throw std::invalid_argument("invalid scratch context");
+    }
+    owner->synchronize();
+    if (owner->moe_slots) {
+        owner->graph_cache_invalidate();
+        const auto & hp = owner->model.hparams;
+        const int bank = owner->model.moe_slot_bank_size();
+        if (bank < int(hp.n_expert)) {
+            // Even disjoint routes must fit in one prefill bank.
+            if (!hp.n_expert_used || bank < int(hp.n_expert_used)) throw std::runtime_error("context");
+            params.n_ubatch = std::min(params.n_ubatch, uint32_t(bank / hp.n_expert_used));
+        }
+    }
+    auto scratch = std::make_unique<llama_context>(owner->model, params, owner);
+    run(scratch.get());
 }
 
 void llama_set_graph_observer(llama_context * ctx, std::shared_ptr<llama_graph_observer> observer) {

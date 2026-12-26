@@ -273,7 +273,8 @@ struct llama_context {
     // init scheduler and compute buffers, reserve worst-case graphs
     llama_context(
             const llama_model & model,
-                  llama_context_params params);
+                  llama_context_params params,
+                  llama_context * idle_owner = nullptr);
 
     ~llama_context();
 
@@ -685,7 +686,9 @@ private:
     //
 
     const llama_model & model;
-    std::unique_ptr<llama_moe_slot_runtime> moe_slots;
+    friend void llama_with_scratch_context(llama_context *, llama_context_params,
+                                            const std::function<void(llama_context *)> &);
+    std::shared_ptr<llama_moe_slot_runtime> moe_slots;
     llama_moe::step_ledger<16> moe_step_ledger;
 
     llama_cparams cparams;

@@ -95,7 +95,7 @@ class LoadToolsTest {
         catalog.sessionId = { "chat-1" }
         val unknown = runCatching { loadTools.create().call("nope") }.exceptionOrNull()
         assertTrue(unknown.toString(), unknown is AgentArgError)
-        assertEquals("There is no group of tools named \"nope\". There are: [plugins, decisions, content]", unknown?.message)
+        assertEquals("There is no group of tools named \"nope\". There are: [plugins, decisions, content, neurons]", unknown?.message)
         assertFalse(catalog.isLoaded("plugins"))
 
         // Before any conversation there is nowhere to load a group into.

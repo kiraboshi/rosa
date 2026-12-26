@@ -3,6 +3,8 @@
 #include "common.h"
 #include "llama.h"
 
+#include <exception>
+#include <functional>
 #include <string>
 #include <unordered_set>
 #include <list>
@@ -26,6 +28,7 @@ enum server_task_type {
     SERVER_TASK_TYPE_SLOT_ERASE,
     SERVER_TASK_TYPE_GET_LORA,
     SERVER_TASK_TYPE_SET_LORA,
+    SERVER_TASK_TYPE_IDLE_CALLBACK,
     SERVER_TASK_TYPE_SET_RESIDUAL_PROJ,
     SERVER_TASK_TYPE_ENSURE_MMPROJ,
     SERVER_TASK_TYPE_SET_IMAGE_TOKEN_LIMITS,
@@ -189,6 +192,9 @@ struct server_task {
 
     // used by SERVER_TASK_TYPE_SET_LORA
     std::map<int, float> set_lora; // mapping adapter ID -> scale
+
+    // In-process only. Never accepted from an HTTP request.
+    std::function<void(llama_context *)> idle_callback;
 
     // used by SERVER_TASK_TYPE_SET_RESIDUAL_PROJ
     struct residual_proj_action {
@@ -598,6 +604,12 @@ struct server_task_result_get_lora : server_task_result {
 
 struct server_task_result_apply_lora : server_task_result {
     virtual json to_json() override;
+};
+
+struct server_task_result_idle_callback : server_task_result {
+    bool ran = false;
+    std::exception_ptr error;
+    json to_json() override { return json::object(); }
 };
 
 struct server_task_result_set_residual_proj : server_task_result {

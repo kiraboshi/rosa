@@ -37,7 +37,13 @@ object ToolGroups {
         what = "reading text messages, the call log and notifications",
     )
 
-    val ALL: List<Group> = listOf(PLUGINS, DECISIONS, CONTENT)
+    val NEURONS = Group(
+        key = "neurons",
+        tools = setOf("inspect_neurons", "compare_neurons"),
+        what = "local model activations and reversible ablation",
+    )
+
+    val ALL: List<Group> = listOf(PLUGINS, DECISIONS, CONTENT, NEURONS)
 
     fun byKey(key: String): Group? = ALL.firstOrNull { it.key == key }
 

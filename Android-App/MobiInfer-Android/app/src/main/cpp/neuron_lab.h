@@ -78,7 +78,7 @@ public:
         result.hits.resize(edits.size());
     }
 
-    Result run(llama_model * model, std::vector<llama_token> tokens, NeuronCapture * inspect = nullptr) {
+    Result run(llama_context * owner, std::vector<llama_token> tokens, NeuronCapture * inspect = nullptr) {
         if (tokens.empty() || tokens.size() > 64) throw std::runtime_error("prompt");
         capture = inspect;
         auto params = llama_context_default_params();
@@ -89,22 +89,32 @@ public:
         params.kv_paged = false;
         params.cb_eval = evaluate;
         params.cb_eval_user_data = this;
-        std::unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model, params), llama_free);
-        if (!ctx) throw std::runtime_error("context");
+        llama_with_scratch_context(owner, params, [&](llama_context * ctx) { decode(ctx, tokens); });
+        return std::move(result);
+    }
 
-        prompt = true;
-        if (llama_decode(ctx.get(), llama_batch_get_one(tokens.data(), tokens.size())) != 0 || failed) {
-            throw std::runtime_error("decode");
+private:
+    void decode(llama_context * ctx, std::vector<llama_token> & tokens) {
+        // A small streamed expert bank may need several prompt batches.
+        // Only the final batch may collect rows or apply edits.
+        const size_t batch = llama_n_ubatch(ctx);
+        if (!batch) throw std::runtime_error("context");
+        for (size_t start = 0; start < tokens.size(); start += batch) {
+            const size_t n = std::min(batch, tokens.size() - start);
+            prompt = start + n == tokens.size();
+            if (llama_decode(ctx, llama_batch_get_one(tokens.data() + start, n)) != 0 || failed) {
+                throw std::runtime_error("decode");
+            }
         }
         prompt = false;
-        if (capture) return {};
+        if (capture) return;
         if (matched != (1u << edits.size()) - 1) throw std::runtime_error("missing");
 
-        const auto * vocab = llama_model_get_vocab(model);
+        const auto * vocab = llama_model_get_vocab(llama_get_model(ctx));
         const int count = llama_vocab_n_tokens(vocab);
         // No sampling or chat template. Continue greedily without further edits.
         for (int step = 0; step < 8; ++step) {
-            const float * logits = llama_get_logits_ith(ctx.get(), -1);
+            const float * logits = llama_get_logits_ith(ctx, -1);
             if (!logits || count <= 0) throw std::runtime_error("decode");
             llama_token id = std::max_element(logits, logits + count) - logits;
             if (!std::isfinite(logits[id])) throw std::runtime_error("numeric");
@@ -122,14 +132,12 @@ public:
             if (llama_vocab_is_eog(vocab, id)) break;
             result.continuation += piece(vocab, id);
             ++result.generated;
-            if (step < 7 && llama_decode(ctx.get(), llama_batch_get_one(&id, 1)) != 0) {
+            if (step < 7 && llama_decode(ctx, llama_batch_get_one(&id, 1)) != 0) {
                 throw std::runtime_error("decode");
             }
         }
-        return std::move(result);
     }
 
-private:
     static int layer_for(std::string_view name, std::string_view prefix) {
         if (name.substr(0, prefix.size()) != prefix) return -1;
         int layer = -1;
@@ -215,11 +223,11 @@ private:
     Result result;
 };
 
-inline std::vector<float> inspect(llama_model * model, const std::vector<llama_token> & tokens) {
+inline std::vector<float> inspect(llama_context * owner, const std::vector<llama_token> & tokens) {
     NeuronCapture snapshot(0);
     snapshot.arm(true);
     snapshot.begin();
-    Pass({}, false).run(model, tokens, &snapshot);
+    Pass({}, false).run(owner, tokens, &snapshot);
     snapshot.end(true);
     auto values = snapshot.take();
     if (!values || values->empty()) throw std::runtime_error("missing");

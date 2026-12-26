@@ -64,9 +64,9 @@ namespace {
 using namespace mobiinfer::lab;
 using json = nlohmann::json;
 
-std::string compare(llama_model * model, const std::vector<llama_token> & tokens, const std::vector<Edit> & edits) {
-    const auto base = Pass(edits, false).run(model, tokens);
-    const auto test = Pass(edits, true).run(model, tokens);
+std::string compare(llama_context * owner, const std::vector<llama_token> & tokens, const std::vector<Edit> & edits) {
+    const auto base = Pass(edits, false).run(owner, tokens);
+    const auto test = Pass(edits, true).run(owner, tokens);
     json out = {{"base", base.continuation}, {"test", test.continuation},
                 {"hits", json::array()}, {"layers", json::array()}};
     for (size_t i = 0; i < edits.size(); ++i) {
@@ -106,7 +106,7 @@ std::string compare(llama_model * model, const std::vector<llama_token> & tokens
         if (i != first && i != second) chosen.push_back(i);
     }
     for (int i : chosen) {
-        out["tokens"].push_back({i, piece(llama_model_get_vocab(model), i), a[i], b[i]});
+        out["tokens"].push_back({i, piece(llama_model_get_vocab(llama_get_model(owner)), i), a[i], b[i]});
     }
     return out.dump(-1, ' ', false, json::error_handler_t::replace);
 }
@@ -120,28 +120,40 @@ Java_com_mobiinfer_demo_monitor_NeuronProbe_nativeLab(
         JNIEnv * env, jobject, jlong session, jbyteArray text, jintArray changes) {
     try {
         const auto capture = mobiinfer::active_capture();
-        auto * model = mobiinfer::neuron_lab_model();
-        if (!capture || capture->session != session || !model) throw std::runtime_error("unavailable");
+        if (!capture || capture->session != session) throw std::runtime_error("unavailable");
         const int size = env->GetArrayLength(text);
         if (size <= 0 || size > 4096) throw std::runtime_error("prompt");
         std::string prompt(size, '\0');
         env->GetByteArrayRegion(text, 0, size, reinterpret_cast<jbyte *>(prompt.data()));
-        const auto tokens = tokenize(model, prompt);
         const int n = env->GetArrayLength(changes);
-        if (!n) {
-            const auto data = inspect(model, tokens);
-            auto result = env->NewFloatArray(data.size());
-            if (result) env->SetFloatArrayRegion(result, 0, data.size(), data.data());
-            return result;
-        }
         if (n > 32 || n % 4) throw std::runtime_error("edit");
         jint raw[32];
-        env->GetIntArrayRegion(changes, 0, n, raw);
+        if (n) env->GetIntArrayRegion(changes, 0, n, raw);
         std::vector<Edit> edits;
         for (int i = 0; i < n; i += 4) {
             edits.push_back({raw[i], raw[i+1], raw[i+2], raw[i+3] / 2.0f});
         }
-        const auto data = compare(model, tokens, edits);
+        // JNI objects stay on the calling thread. The worker owns its inputs
+        // even if a shutdown interrupts the response reader.
+        struct Output {
+            std::vector<float> snapshot;
+            std::string comparison;
+        };
+        auto out = std::make_shared<Output>();
+        mobiinfer::with_neuron_lab([out, session, prompt = std::move(prompt), edits = std::move(edits)](llama_context * owner) {
+            const auto active = mobiinfer::active_capture();
+            if (!active || active->session != session) throw std::runtime_error("unavailable");
+            const auto tokens = tokenize(llama_get_model(owner), prompt);
+            if (edits.empty()) out->snapshot = inspect(owner, tokens);
+            else out->comparison = compare(owner, tokens, edits);
+        });
+        if (!n) {
+            const auto & data = out->snapshot;
+            auto result = env->NewFloatArray(data.size());
+            if (result) env->SetFloatArrayRegion(result, 0, data.size(), data.data());
+            return result;
+        }
+        const auto & data = out->comparison;
         auto result = env->NewByteArray(data.size());
         if (result) env->SetByteArrayRegion(result, 0, data.size(), reinterpret_cast<const jbyte *>(data.data()));
         return result;
