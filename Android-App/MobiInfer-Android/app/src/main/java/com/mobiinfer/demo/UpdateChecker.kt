@@ -32,7 +32,8 @@ import kotlin.coroutines.resumeWithException
  * and whose signature matches the installed app wins.
  */
 data class UpdateInfo(
-    val versionCode: Long,
+    // GitHub advertises a version tag. The Android code is checked in the downloaded APK.
+    val versionCode: Long?,
     val versionName: String,
     val sha256: String,
     val sizeBytes: Long,
@@ -46,15 +47,15 @@ sealed interface UpdateCheck {
     data object UpToDate : UpdateCheck
     data object Failed : UpdateCheck
 
-    /** This build has no update manifest configured (a fork); nothing was fetched. */
+    /** Updates are disabled for this build. Nothing was fetched. */
     data object Disabled : UpdateCheck
     data class Available(val info: UpdateInfo) : UpdateCheck
 }
 
 /**
- * Fetches the update manifest by concurrently racing all validated HTTPS
+ * Rosa uses only its GitHub release. Upstream builds concurrently race validated HTTPS
  * manifest sources (primary manifest URL plus the global GitHub Releases
- * manifest) and compares its versionCode with ours.
+ * manifest) and compare the winning versionCode with ours.
  *
  * Checks are throttled to once a day. Responses are cached with per-URL ETags,
  * so a repeat check against the winning source costs one 304 and an ETag from
@@ -108,10 +109,10 @@ object UpdateChecker {
      */
     suspend fun check(context: Context, force: Boolean = false): UpdateCheck =
         withContext(Dispatchers.IO) {
-            val primaryUrl = manifestUrl(context)
-            // A build without a manifest URL must not fall through to the mirror
-            // list: an official APK never fits a fork's package or signature.
-            if (primaryUrl.isBlank()) {
+            val github = context.resources.getBoolean(R.bool.rosa_github_updates)
+            val primaryUrl = if (github) RosaReleases.LATEST else manifestUrl(context)
+            val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+            if (primaryUrl.isBlank() || (github && debug)) {
                 return@withContext UpdateCheck.Disabled
             }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -122,7 +123,10 @@ object UpdateChecker {
             )
             val candidates = ApkMirrorSelector.orderManifestUrls(
                 primaryUrl = primaryUrl,
-                fallbackUrls = listOf(ApkMirrorSelector.GLOBAL_MANIFEST_URL),
+                // A custom Rosa feed must also stay isolated from upstream APKs.
+                fallbackUrls = if (context.packageName == "com.mobiinfer.demo") {
+                    listOf(ApkMirrorSelector.GLOBAL_MANIFEST_URL)
+                } else emptyList(),
                 preferGlobal = preferGlobal,
             )
             checkWithCandidates(
@@ -130,9 +134,13 @@ object UpdateChecker {
                 nowMs = now,
                 force = force,
                 installedVersionCode = installedVersionCode(context),
+                installedVersionName = installedVersionName(context),
                 candidateUrls = candidates,
                 fetcher = { url, etag -> fetchManifest(url, etag) },
-                parser = { body -> parse(context, body) },
+                parser = { body ->
+                    if (github) RosaReleases.parse(body, context.applicationInfo.sourceDir)
+                    else parse(context, body)
+                },
             )
         }
 
@@ -146,6 +154,7 @@ object UpdateChecker {
         parser: (body: String) -> UpdateInfo?,
         logger: (String) -> Unit = { Log.w(TAG, it) },
         raceDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        installedVersionName: String = "",
     ): UpdateCheck {
         currentCoroutineContext().ensureActive()
         if (!force && nowMs - prefs.getLong(KEY_LAST_CHECK, 0L) < CHECK_INTERVAL_MS) {
@@ -197,22 +206,23 @@ object UpdateChecker {
                 UpdateCheck.UpToDate
             }
             is AttemptOutcome.WonOk -> {
+                val newer = winner.info.versionCode?.let { it > installedVersionCode }
+                    ?: RosaReleases.isNewer(winner.info.versionName, installedVersionName)
+                    ?: return UpdateCheck.Failed
                 val etagKey = etagPrefKey(winner.url)
                 prefs.edit().apply {
                     putLong(KEY_LAST_CHECK, nowMs)
                     remove(KEY_LEGACY_ETAG)
-                    val nextEtag = winner.etag?.takeIf { it.isNotBlank() }
+                    // After "Later", a 304 without a body would hide the same offer forever.
+                    val reoffer = newer && winner.url == RosaReleases.LATEST
+                    val nextEtag = winner.etag?.takeIf { it.isNotBlank() && !reoffer }
                     if (nextEtag != null) {
                         putString(etagKey, nextEtag)
                     } else {
                         remove(etagKey)
                     }
                 }.apply()
-                if (winner.info.versionCode <= installedVersionCode) {
-                    UpdateCheck.UpToDate
-                } else {
-                    UpdateCheck.Available(winner.info)
-                }
+                if (newer) UpdateCheck.Available(winner.info) else UpdateCheck.UpToDate
             }
             is AttemptOutcome.Failed,
             is AttemptOutcome.Cancelled,
@@ -375,6 +385,7 @@ object UpdateChecker {
                 readTimeout = MANIFEST_READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "Rosa-Android")
                 etag?.let { setRequestProperty("If-None-Match", it) }
             }
             val code = try {

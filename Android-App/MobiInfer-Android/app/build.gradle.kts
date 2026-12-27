@@ -129,21 +129,17 @@ android {
         // to the layer-list icons in mipmap-anydpi/.
         minSdk = 24
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.5.17"
+        versionCode = 36
+        versionName = "0.5.18"
 
-        // Where UpdateChecker looks for the update manifest. Kept out of the
-        // Kotlin source so the endpoint can move without editing code:
-        //   ./gradlew assembleRelease -PupdateManifestUrl=https://example/update.json
-        // A fork build has no feed: an empty URL makes UpdateChecker report
-        // UpdateCheck.Disabled without touching the network or its mirrors.
+        // Rosa uses GitHub Releases unless a custom update.json is specified.
+        // An explicit -PupdateManifestUrl= disables checks entirely.
+        val manifestUrl = providers.gradleProperty("updateManifestUrl")
+        resValue("bool", "rosa_github_updates", (isForkBuild && !manifestUrl.isPresent).toString())
         resValue(
             "string",
             "update_manifest_url",
-            providers.gradleProperty("updateManifestUrl")
-                .getOrElse(
-                    if (isForkBuild) "" else "https://mobiinfer.yiguzhaojin.cn/update.json"
-                ),
+            manifestUrl.getOrElse(if (isForkBuild) "" else "https://mobiinfer.yiguzhaojin.cn/update.json"),
         )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

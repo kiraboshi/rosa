@@ -15,7 +15,11 @@
 
 手动运行 Core CI 可构建并校验两个未签名的 APK，产物保留一天。仅推送版本标签且所有必要检查通过后才会签名。
 
-维护者发布新版本时，请在 `app/build.gradle.kts` 中递增 `versionCode`，更新 `versionName`，合并到 `main` 后再推送与版本号匹配的标签（例如 `v0.5.12`）。[Core CI](../.github/workflows/regression.yml) 会运行测试、校验并签名两个 APK，创建包含两个安装包及其校验和的发布草稿。请在 GitHub Releases 中核对附件和说明后手动发布。
+从 0.5.18 起，Rosa 启动时会检查 [GitHub Releases](https://github.com/kiraboshi/rosa/releases/latest)，每天最多自动检查一次。也可以在侧栏点**检查更新**。旧版需先手动升级一次。调试版跳过 GitHub 检查。自行构建时可传入 `-PupdateManifestUrl=` 关闭检查。
+
+有新版时，点**更新**即可下载与当前安装包类型相同的稳定版。Rosa 会校验文件大小、SHA-256、应用 ID、版本、安装包类型及签名证书。如有提示，请允许 Rosa 安装应用，再在 Android 中确认更新。也可稍后再下载。
+
+维护者发布新版本时，请在 `app/build.gradle.kts` 中递增 `versionCode`，更新 `versionName`，合并到 `main` 后再推送与版本号匹配的标签（例如 `v0.5.18`）。[Core CI](../.github/workflows/regression.yml) 会运行测试、校验并签名两个 APK，自动发布两个安装包及其校验和。
 
 ## 构建 CPU 调试版
 
