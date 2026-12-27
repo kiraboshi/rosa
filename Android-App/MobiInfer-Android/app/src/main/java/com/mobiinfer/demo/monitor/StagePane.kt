@@ -74,7 +74,8 @@ class StagePane(context: Context, attrs: AttributeSet? = null) : LinearLayout(co
     val showingPanel: Boolean get() = panelSlot.isVisible
 
     /** Makes the whole stage room for a panel: [title] names the call that made it. */
-    fun showPanel(title: String) {
+    fun showPanel(title: String, backLabel: Int = R.string.stage_back_to_chat) {
+        findViewById<TextView>(R.id.btn_stage_back).setText(backLabel)
         panelTitle.text = title
         liveAll.isVisible = false
         panelHead.isVisible = true

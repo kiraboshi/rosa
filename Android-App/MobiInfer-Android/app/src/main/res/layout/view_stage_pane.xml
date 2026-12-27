@@ -52,6 +52,16 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_stage_compare"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/stage_compare"
+            android:visibility="gone" />
+
         <!-- What the model is doing now, as the pill's first figure says it. -->
         <TextView
             android:id="@+id/tv_stage_state"

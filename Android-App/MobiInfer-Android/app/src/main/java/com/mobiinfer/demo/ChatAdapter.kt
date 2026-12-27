@@ -438,6 +438,13 @@ class ChatAdapter(
 
     // The draft keeps its welcome card so it can return after cancelling a download.
     // Never include it in a transcript, including image preview updates.
+    var onRowsChanged: (() -> Unit)? = null
+
+    override fun onCurrentListChanged(previousList: List<ChatMessage>, currentList: List<ChatMessage>) {
+        super.onCurrentListChanged(previousList, currentList)
+        onRowsChanged?.invoke()
+    }
+
     override fun submitList(list: List<ChatMessage>?) = submitList(list, null)
 
     override fun submitList(list: List<ChatMessage>?, commitCallback: Runnable?) {

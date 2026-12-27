@@ -1,0 +1,19 @@
+<resources>
+    <string name="stage_compare_remote">線上比較</string>
+    <string name="stage_update_remote">線上更新</string>
+    <string name="stage_compare">比較選項</string>
+    <string name="stage_create_online">線上產生比較</string>
+    <string name="stage_update_online">線上更新比較</string>
+    <string name="stage_sharing">在展開的側欄中點選比較或更新時，已啟用的操作可將最新回覆的結尾傳送給線上模型。聊天模型保持不變。</string>
+    <string name="stage_building">正在比較選項…</string>
+    <string name="stage_failed">無法比較。請確認模型已就緒，並選擇包含兩到四個選項的回覆。</string>
+    <string name="stage_update">依最新回覆更新</string>
+    <string name="stage_draft">加入草稿</string>
+    <string name="stage_local">裝置端</string>
+    <string name="stage_online">線上模型</string>
+    <string name="stage_fallback">已改用裝置端模型</string>
+    <string name="stage_wait">等待回覆完成</string>
+    <string name="stage_new">有新回覆</string>
+    <string name="stage_retry">再試一次</string>
+    <string name="stage_close">關閉</string>
+</resources>

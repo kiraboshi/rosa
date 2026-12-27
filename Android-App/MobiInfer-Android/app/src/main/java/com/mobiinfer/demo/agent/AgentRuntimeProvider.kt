@@ -83,6 +83,7 @@ import com.mobiinfer.demo.agent.extend.SkillStore
 import com.mobiinfer.demo.agent.secrets.Secrets
 import com.mobiinfer.demo.agent.ui.PanelTools
 import com.mobiinfer.demo.agent.ui.PanelWriter
+import com.mobiinfer.demo.agent.ui.StageComparison
 import com.mobiinfer.demo.agent.ui.UiTool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -837,6 +838,37 @@ object AgentRuntimeProvider {
                 )
             }.also { orchestratorInstance = it }
         }
+
+    /** Stage requests never change the chat route or give the model tools. */
+    internal fun stageComparison(context: Context): StageComparison {
+        val app = context.applicationContext
+        val prefs = ModelPrefsStore.prefs(app)
+        val gate = guard(app)
+        return StageComparison(
+            enabled = { prefs.getBoolean(it.key, false) },
+            admitOnline = {
+                !ModelPrefsStore.getOnlineApiKey(prefs).isNullOrBlank() && gate.admit(Capability.ONLINE_MODEL)
+            },
+            online = { text ->
+                val source = OnlineChatSource(
+                    settings = { OnlineSettings.from(prefs).copy(thinking = com.mobiinfer.demo.agent.online.Thinking.OFF) },
+                    key = { ModelPrefsStore.getOnlineApiKey(prefs) },
+                )
+                StageComparison.complete(source, text)
+            },
+            local = { text ->
+                val engine = LlamaEngine.getInstance(app)
+                val orch = orchestrator(app)
+                if (ensureDecisionModelResident(app, orch)) {
+                    orch.runResidentCompletion(
+                        com.mobiinfer.demo.ModelRole.DECISION, StageComparison.SYSTEM, text, StageComparison.TOKENS,
+                    ).takeIf { it.ok && it.finishReason != "length" }?.text
+                } else if (engine.hasLoopbackServer && peek()?.isRunning != true && !engine.decodeMeter.reading().active) {
+                    StageComparison.complete(engine.agentCompletionSource(), text)
+                } else null
+            },
+        )
+    }
 
     internal fun installedDecisionModel(app: Context): com.mobiinfer.demo.ModelInfo? {
         if (!ModelPrefsStore.isDecisionResidentEnabled(app)) return null

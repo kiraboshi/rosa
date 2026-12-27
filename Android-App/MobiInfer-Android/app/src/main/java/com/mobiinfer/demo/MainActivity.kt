@@ -94,6 +94,8 @@ import com.mobiinfer.demo.monitor.EnginePill
 import com.mobiinfer.demo.monitor.EngineShade
 import com.mobiinfer.demo.monitor.EngineTelemetry
 import com.mobiinfer.demo.monitor.StagePane
+import com.mobiinfer.demo.monitor.ComparisonPane
+import com.mobiinfer.demo.agent.ui.StageComparison
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -386,6 +388,8 @@ class MainActivity : AppCompatActivity() {
 
     // The stage beside the chat, on a screen wide enough for both.
     private lateinit var stagePane: StagePane
+    private var comparison: ComparisonPane? = null
+    private val stageGenerator by lazy { AgentRuntimeProvider.stageComparison(this) }
     private var stageShown = false
 
     /** The panel shown in the stage, and the call that made it, for as long as it is there. */
@@ -597,6 +601,14 @@ class MainActivity : AppCompatActivity() {
         stagePane = findViewById(R.id.stage_pane)
         stagePane.onBack = { leaveStage() }
         stagePane.onStep = ::scrollToToolCall
+        stagePane.findViewById<View>(R.id.btn_stage_compare).setOnClickListener {
+            if (latestStageReply() != null && !stagePane.showingPanel) {
+                comparison = ComparisonPane(
+                    stagePane, lifecycleScope, stageGenerator,
+                    ::latestStageReply, ::appendDraft,
+                ).also { it.open() }
+            }
+        }
 
         // Edge-to-edge: pad the root content for status/nav bars and the IME
         // so the bottom input bar follows the soft keyboard up. Without this,
@@ -876,6 +888,7 @@ class MainActivity : AppCompatActivity() {
             MarkdownRenderer.create(this),
             MarkdownRenderer.createStreaming(this)
         )
+        chatAdapter.onRowsChanged = ::refreshComparison
         chatAdapter.setOnStopClick {
             engine.cancelGeneration()
             // A draw is not part of the llama stream: without this the stop
@@ -1432,6 +1445,7 @@ class MainActivity : AppCompatActivity() {
                 // Detach and silence the doomed conversation immediately so
                 // neither onStop() nor openConversation() can re-save it.
                 AgentRuntimeProvider.peek()?.invalidateSuggestions()
+                leaveStage()
                 cancelActiveGeneration()
                 cancelActiveImagePrefill()
                 cancelImageJob()
@@ -2195,6 +2209,7 @@ class MainActivity : AppCompatActivity() {
         val show = widthPx > 0
         if (show != stageShown) {
             stageShown = show
+            refreshComparison()
             // Folding the phone takes the stage away: a panel in it goes back to its card.
             if (!show) leaveStage()
             chatAdapter.onOpenInStage = if (show) { item -> openInStage(item) } else null
@@ -2204,6 +2219,24 @@ class MainActivity : AppCompatActivity() {
         stagePane.layoutParams = stagePane.layoutParams.apply { this.width = widthPx }
         stagePane.visibility = if (show) View.VISIBLE else View.GONE
         renderStage()
+    }
+
+    private fun latestStageReply(): ComparisonPane.Reply? {
+        if (!stageShown || isLoadingConversation) return null
+        val id = currentConversationId ?: return null
+        val reply = messages.lastOrNull() as? ChatMessage.AiMessage ?: return null
+        if (reply.isGenerating || reply.isLoadingPlaceholder || reply.waitingForImage ||
+            reply.status != null || reply.text.isBlank()) return null
+        return ComparisonPane.Reply(id, reply.id, reply.text)
+    }
+
+    private fun refreshComparison() {
+        if (!stageShown) return
+        stagePane.findViewById<TextView>(R.id.btn_stage_compare).apply {
+            visibility = if (latestStageReply() == null) View.GONE else View.VISIBLE
+            setText(if (stageGenerator.enabled(StageComparison.Action.CREATE)) R.string.stage_compare_remote else R.string.stage_compare)
+        }
+        comparison?.refresh()
     }
 
     /** Puts on the stage what the pill knows, the steps of the run on screen, and the last calls. */
@@ -2230,6 +2263,8 @@ class MainActivity : AppCompatActivity() {
 
     /** The panel in the stage, if any, goes back to its card, which shows it again when it is drawn. */
     private fun leaveStage() {
+        comparison?.close()
+        comparison = null
         val (_, callId) = stagePanel ?: return
         stagePanel = null
         chatAdapter.uiPanels?.release(stagePane.panelSlot)
@@ -4906,6 +4941,11 @@ class MainActivity : AppCompatActivity() {
         val choices = AgentRuntimeProvider.peek()?.replyChoices ?: return
         val reply = messages.lastOrNull() as? ChatMessage.AiMessage ?: return
         if (reply.isGenerating || !offer.matches(reply.text) || option !in offer.options || !choices.consume(offer)) return
+        appendDraft(option)
+    }
+
+    private fun appendDraft(option: String) {
+        if (!etInput.isEnabled) return
         if (etInput.text?.lastOrNull()?.isWhitespace() == false) etInput.append(" ")
         etInput.append(option)
         etInput.setSelection(etInput.length())
@@ -5782,11 +5822,13 @@ class MainActivity : AppCompatActivity() {
         // From now on the agent asks for a capability on this screen, in front of the bubble.
         startedInstances++
         AgentRuntimeProvider.peek()?.let { AgentRuntimeProvider.guard(this).attach(this, agentAccess) }
+        refreshComparison()
         // From now on the control endpoint can read this screen and hand it what it queued.
         ScreenBridge.attach(controlScreen, this)
     }
 
     override fun onStop() {
+        comparison?.cancel()
         isActivityStarted = false
         ScreenBridge.detach(controlScreen)
         // Nothing can be asked while the screen is away; a question in flight
