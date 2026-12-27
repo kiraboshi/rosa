@@ -89,14 +89,15 @@ class DecisionEngine(
     )
 
     private class Batch(val events: ArrayList<AppEvent>)
+    private data class BatchKey(val rule: String, val runId: String?, val conversation: String?)
 
     private val lock = Any()
 
     /** Rules with an event waiting for the window to close. */
-    private val waiting = HashMap<String, Batch>()
+    private val waiting = HashMap<BatchKey, Batch>()
 
     /** What rules judged on the phone heard while a run goes. */
-    private val held = HashMap<String, ArrayList<AppEvent>>()
+    private val held = HashMap<BatchKey, ArrayList<AppEvent>>()
 
     private var runOpen = false
     private val lastAsked = HashMap<String, Long>()
@@ -132,7 +133,11 @@ class DecisionEngine(
 
     private fun offer(event: AppEvent) {
         val open = synchronized(lock) {
-            if (event is AppEvent.RunStarted) runOpen = true
+            if (event is AppEvent.RunStarted) {
+                // A dropped terminal event must not carry deferred work into the next run.
+                held.clear()
+                runOpen = true
+            }
             if (event is AppEvent.RunFinished) runOpen = false
             runOpen
         }
@@ -148,26 +153,28 @@ class DecisionEngine(
 
     /** Keeps the event for [rule] for the length of the window, with any that came before it in the same one. */
     private fun enqueue(rule: Rule, event: AppEvent) {
+        val key = BatchKey(rule.name, event.trace?.runId, event.conversation)
         val fresh = synchronized(lock) {
-            val open = waiting[rule.name]
+            val open = waiting[key]
             if (open != null) {
                 open.events += event
                 false
             } else {
-                waiting[rule.name] = Batch(arrayListOf(event))
+                waiting[key] = Batch(arrayListOf(event))
                 true
             }
         }
         if (!fresh) return
         scope.launch {
             wait(MERGE_MS)
-            val events = synchronized(lock) { waiting.remove(rule.name) }?.events ?: return@launch
+            val events = synchronized(lock) { waiting.remove(key) }?.events ?: return@launch
             judged(rule, events)
         }
     }
 
     private fun hold(rule: Rule, event: AppEvent) {
-        synchronized(lock) { held.getOrPut(rule.name) { arrayListOf() } += event }
+        val key = BatchKey(rule.name, event.trace?.runId, event.conversation)
+        synchronized(lock) { held.getOrPut(key) { arrayListOf() } += event }
     }
 
     /** The run ended: what was kept for the rules judged on the phone is judged now. */
@@ -177,8 +184,8 @@ class DecisionEngine(
             held.clear()
             taken
         }
-        for ((name, events) in due) {
-            val rule = rules().firstOrNull { it.name == name } ?: continue
+        for ((key, events) in due) {
+            val rule = rules().firstOrNull { it.name == key.rule } ?: continue
             scope.launch {
                 wait(MERGE_MS)
                 judged(rule, events)

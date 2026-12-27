@@ -13,6 +13,8 @@ class AgentToolResult(
      * takes effect when every result in the batch sets it.
      */
     val terminate: Boolean? = null,
+    /** Structured cause for runtime events. Never included in tool content. */
+    val failure: AppEvent.Failure? = null,
 ) {
     /** The text blocks joined with a newline; images are left out. */
     val text: String get() = content.filterIsInstance<ContentBlock.Text>().joinToString("\n") { it.text }
@@ -21,8 +23,8 @@ class AgentToolResult(
         fun text(text: String, details: Any? = null, terminate: Boolean? = null): AgentToolResult =
             AgentToolResult(listOf(ContentBlock.Text(text)), details, terminate)
 
-        fun error(message: String): AgentToolResult =
-            AgentToolResult(listOf(ContentBlock.Text(message)))
+        fun error(message: String, failure: AppEvent.Failure = AppEvent.Failure.OTHER): AgentToolResult =
+            AgentToolResult(listOf(ContentBlock.Text(message)), failure = failure)
     }
 }
 

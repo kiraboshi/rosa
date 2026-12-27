@@ -242,6 +242,21 @@ class DecisionEngineTest {
     }
 
     @Test
+    fun adjacentRunsAreNeverSentToTheClassifierTogether() = runBlocking {
+        val window = CompletableDeferred<Unit>()
+        windows += window
+        windows += window
+        engine(listOf(watcher()))
+        for (id in listOf("first", "second")) {
+            emit(AppEvent.ToolFinished("fetch_url", false, "[failed] $id", "chat", false, AppEvent.Trace(id, 1, 0)))
+        }
+        withTimeout(5_000) { entered.await() }
+        window.complete(Unit)
+        awaitUntil { asked.isNotEmpty() }
+        assertEquals(1, asked.first().second.size)
+    }
+
+    @Test
     fun aRuleIsAskedOnceAMinute() = runBlocking {
         engine(listOf(watcher()))
         emit(failed())

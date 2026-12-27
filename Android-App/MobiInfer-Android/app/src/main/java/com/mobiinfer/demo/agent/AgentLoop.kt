@@ -473,10 +473,23 @@ class AgentLoop(
             )
         } catch (e: CancellationException) {
             if (!run.owner.isActive) throw e
-            toolRun.finalized = FinalizedCall(toolCall, AgentToolResult.error("Operation aborted"), isError = true)
+            toolRun.finalized = FinalizedCall(toolCall, AgentToolResult.error("Operation aborted", AppEvent.Failure.ABORTED), isError = true)
             return
         } catch (e: Exception) {
-            Executed(AgentToolResult.error(e.message ?: e.javaClass.simpleName), isError = true)
+            val cause = when (e) {
+                is SecurityException, is com.mobiinfer.demo.agent.device.CapabilityRefused -> AppEvent.Failure.REFUSED
+                is PageRequestFailed -> when (e.status) {
+                    401, 403, 407, 429 -> AppEvent.Failure.REFUSED
+                    408, 504 -> AppEvent.Failure.TIMEOUT
+                    else -> AppEvent.Failure.IO
+                }
+                is java.net.SocketTimeoutException -> AppEvent.Failure.TIMEOUT
+                is java.net.UnknownHostException, is java.net.SocketException -> AppEvent.Failure.NETWORK
+                is java.io.IOException -> AppEvent.Failure.IO
+                is IllegalArgumentException -> AppEvent.Failure.INVALID
+                else -> AppEvent.Failure.OTHER
+            }
+            Executed(AgentToolResult.error(e.message ?: e.javaClass.simpleName, cause), isError = true)
         }
         val call = try {
             finalizeExecutedToolCall(context, message, prepared, executed)
@@ -509,7 +522,7 @@ class AgentLoop(
             }
         }
         val call = toolRun.finalized
-            ?: FinalizedCall(toolRun.toolCall, AgentToolResult.error("Operation aborted"), isError = true)
+            ?: FinalizedCall(toolRun.toolCall, AgentToolResult.error("Operation aborted", AppEvent.Failure.ABORTED), isError = true)
         emitToolExecutionEnd(toolRun, call, emit)
         return call
     }
@@ -533,25 +546,25 @@ class AgentLoop(
         run: ActiveRun,
     ): Preparation {
         val tool = context.tools.firstOrNull { it.name == toolCall.name }
-            ?: return Preparation.Immediate(AgentToolResult.error("Tool ${toolCall.name} not found"))
+            ?: return Preparation.Immediate(AgentToolResult.error("Tool ${toolCall.name} not found", AppEvent.Failure.INVALID))
         return try {
             val preparedJson = tool.prepareArguments?.invoke(toolCall.arguments) ?: toolCall.arguments
             val args = AgentJson.parseArguments(preparedJson)
             JsonSchema.validate(tool.schema, args)?.let { violation ->
                 return Preparation.Immediate(
-                    AgentToolResult.error("Invalid arguments for ${tool.name}: $violation")
+                    AgentToolResult.error("Invalid arguments for ${tool.name}: $violation", AppEvent.Failure.INVALID)
                 )
             }
             if (!run.work.isActive) {
-                return Preparation.Immediate(AgentToolResult.error("Operation aborted"))
+                return Preparation.Immediate(AgentToolResult.error("Operation aborted", AppEvent.Failure.ABORTED))
             }
             val before = config.beforeToolCall?.invoke(BeforeToolCallContext(message, toolCall, args, context))
             if (!run.work.isActive) {
-                return Preparation.Immediate(AgentToolResult.error("Operation aborted"))
+                return Preparation.Immediate(AgentToolResult.error("Operation aborted", AppEvent.Failure.ABORTED))
             }
             if (before?.block == true) {
                 return Preparation.Immediate(
-                    AgentToolResult.error(before.reason ?: "Tool execution was blocked")
+                    AgentToolResult.error(before.reason ?: "Tool execution was blocked", AppEvent.Failure.REFUSED)
                 )
             }
             Preparation.Prepared(toolCall, tool, args)
@@ -579,6 +592,7 @@ class AgentLoop(
                     content = after.content ?: result.content,
                     details = after.details ?: result.details,
                     terminate = after.terminate ?: result.terminate,
+                    failure = result.failure,
                 )
                 isError = after.isError ?: isError
             }

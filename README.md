@@ -45,6 +45,12 @@ Tools can use the network independently of the chat model. Web search sends a qu
 
 A **skill** gives Rosa reusable instructions. A **plugin** adds tools written in JavaScript and run in QuickJS. A **decision rule** watches for an event and can act on it. Try asking **“When a tool fails, tell me.”** Rosa shows you the rule before saving it. You can test or disable it in **Permissions & access**.
 
+### Chat recovery
+
+To get help when an agent tool gets stuck, enable **Permissions & access → Decisions → Chat recovery**. After two consecutive timeouts, connection failures or read/write failures on the same target, Rosa can suggest pasting the missing text or trying another approach. The suggestion appears under the failed tool call. It may arrive after the run finishes if the local model is busy.
+
+Choose **Why this?** to see what triggered the suggestion or to turn off chat recovery. **Open composer** keeps your draft and leaves sending to you. **Dismiss** hides just this suggestion. Recovery uses a short excerpt of your request and tool failure details on this phone, even if other decision rules use OpenRouter. If no local model is available, the chat continues without a suggestion.
+
 ## Chat commands
 
 | Command | Effect |

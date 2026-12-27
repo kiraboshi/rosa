@@ -1,5 +1,6 @@
 package com.mobiinfer.demo.agent
 
+import com.mobiinfer.demo.agent.decision.ChatRecovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -58,7 +59,10 @@ class AgentRuntime(
     /** What a panel that asked for the feed is given, as JSON; null when there is nothing to feed it with. */
     private val panelFeed: suspend () -> String? = { null },
 ) {
-    private class Run(val loop: AgentLoop, val job: Job, /** Started, or steered, by a rule's action; see [AppEvent.byDecision]. */ var byDecision: Boolean) {
+    /** Installed by the provider before publishing the runtime. */
+    internal var recovery: ChatRecovery? = null
+
+    private class Run(val loop: AgentLoop, val job: Job, @Volatile var byDecision: Boolean) {
         val stopRequested = AtomicBoolean(false)
 
         /** For work of the runtime's own between two loop runs, such as a summary; aborted with the run. */
@@ -147,18 +151,19 @@ class AgentRuntime(
                 },
             ),
         )
+        val events = RunEvents(sessionId)
         val job = synchronized(lock) {
             if (run != null) return false
             steering.clear()
             resultTaken = false
             projection = RunProjection(sessionId).also { it.queue(prompt) }
             scope.launch(start = CoroutineStart.LAZY) {
-                execute(loop, prompt, history, sessionId, transcript, projection)
+                execute(loop, prompt, history, sessionId, transcript, projection, events)
             }.also { run = Run(loop, it, byDecision) }
         }
         publish()
         // Before the job starts, so no step of the run comes before it.
-        note(AppEvent.RunStarted(sessionId, byDecision))
+        note(events.started(byDecision))
         job.start()
         return true
     }
@@ -177,6 +182,7 @@ class AgentRuntime(
         if (!byDecision && questions?.answer(trimmed) == true) return true
         synchronized(lock) {
             val current = run ?: return false
+            recovery?.invalidate()
             if (byDecision) current.byDecision = true
             val message = userMessage(trimmed)
             steering += message
@@ -190,6 +196,7 @@ class AgentRuntime(
     fun abort() {
         val current = synchronized(lock) { run } ?: return
         current.stopRequested.set(true)
+        recovery?.invalidate()
         current.loop.abort()
         current.sideWork.cancel()
     }
@@ -272,6 +279,7 @@ class AgentRuntime(
         sessionId: String?,
         transcript: AgentTranscript?,
         projection: RunProjection,
+        events: RunEvents,
     ) {
         val current = synchronized(lock) { run }
         try {
@@ -299,7 +307,11 @@ class AgentRuntime(
                         own != null && event is AgentEvent.MessageEnd && event.message === own
                     if (!isOwn) projection.apply(event)
                     publish()
-                    if (!isOwn) toEvent(event, sessionId, current?.byDecision == true)?.let(::note)
+                    if (!isOwn && event !is AgentEvent.MessageUpdate && event !is AgentEvent.ToolExecutionUpdate) {
+                        synchronized(eventLock) {
+                            events.step(event, current?.byDecision == true)?.let(::note)
+                        }
+                    }
                     if (event is AgentEvent.MessageEnd) append(transcript, event.message)
                 }
                 val last = context.messages.lastOrNull() as? AgentMessage.Assistant
@@ -334,47 +346,19 @@ class AgentRuntime(
             }
         } catch (e: CancellationException) {
             // Only the process scope itself ends a run this way.
+            current?.stopRequested?.set(true)
             projection.finish("Stopped")
         } catch (e: Exception) {
             projection.finish(e.message ?: e.javaClass.simpleName)
         } finally {
             current?.sideWork?.cancel()
             projection.finish()
-            synchronized(lock) { if (run === current) run = null }
-            publish()
-            note(AppEvent.RunFinished(projection.snapshot().failure.orEmpty(), sessionId, current?.byDecision == true))
+            synchronized(lock) {
+                if (run === current) run = null
+                publish()
+                note(events.finished(projection.snapshot().failure, current?.stopRequested?.get() == true, current?.byDecision == true))
+            }
         }
-    }
-
-    /** The step of the run that [event] is, or null for one that is not a step of its own, such as a token. */
-    private fun toEvent(event: AgentEvent, sessionId: String?, byDecision: Boolean): AppEvent? = when (event) {
-        is AgentEvent.MessageEnd -> when (val message = event.message) {
-            is AgentMessage.User -> AppEvent.PromptReceived(AppEvent.cut(message.text), sessionId, byDecision)
-
-            is AgentMessage.Assistant ->
-                // A reply the user is shown: one that ends a turn. Text beside tool calls is a note in passing.
-                if (message.stopReason != StopReason.TOOL_USE && message.text.isNotBlank()) {
-                    AppEvent.ReplyFinished(AppEvent.cut(message.text), sessionId, byDecision)
-                } else {
-                    null
-                }
-
-            else -> null
-        }
-
-        is AgentEvent.ToolExecutionStart -> AppEvent.ToolCalled(event.toolName, AppEvent.cut(event.args), sessionId, byDecision)
-
-        is AgentEvent.ToolExecutionEnd ->
-            // A failure is said in so many words: a tool's error can be as short as "Interrupted".
-            AppEvent.ToolFinished(
-                event.toolName,
-                !event.isError,
-                AppEvent.cut((if (event.isError) FAILED_PREFIX else "") + event.result.text),
-                sessionId,
-                byDecision,
-            )
-
-        else -> null
     }
 
     private fun note(event: AppEvent) {
@@ -382,6 +366,7 @@ class AgentRuntime(
             recent.addLast(event)
             while (recent.size > RECENT_MOST) recent.removeFirst()
         }
+        recovery?.observe(event)
         _events.tryEmit(event)
     }
 
@@ -397,6 +382,5 @@ class AgentRuntime(
         const val EVENT_BUFFER = 64
         const val RECENT_MOST = 100
         const val RECENT_DEFAULT = 20
-        const val FAILED_PREFIX = "[failed] "
     }
 }

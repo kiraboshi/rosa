@@ -30,6 +30,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.mobiinfer.demo.agent.ToolCallText
+import com.mobiinfer.demo.agent.decision.ChatRecovery
 import com.mobiinfer.demo.agent.ui.UiPanels
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.tables.TablePlugin
@@ -45,6 +46,23 @@ class ChatAdapter(
 
     /** Shows the panels the agent designs inside tool cards; null when none can be shown. */
     var uiPanels: UiPanels? = null
+
+    internal enum class RecoveryClick { OPEN, WHY, DISMISS }
+    internal var onRecovery: ((ChatRecovery.Suggestion, RecoveryClick) -> Unit)? = null
+    private var recovery: ChatRecovery.Suggestion? = null
+    private var recoveryRow: Long? = null
+
+    /** Bind to a chat row ID, since model-provided call IDs can repeat between runs. */
+    internal fun showRecovery(row: Long?, item: ChatRecovery.Suggestion?) {
+        if (recoveryRow == row && recovery === item) return
+        val previous = recoveryRow
+        recoveryRow = row
+        recovery = item
+        for (id in listOfNotNull(previous, row).distinct()) {
+            val position = indexOf(id)
+            if (position >= 0) notifyItemChanged(position)
+        }
+    }
 
     /** The call whose panel is shown in the stage beside the chat, while the stage is there; its card says so instead of showing it. */
     var stageCallId: String? = null
@@ -550,9 +568,28 @@ class ChatAdapter(
         private val stageRow: View = itemView.findViewById(R.id.layout_tool_stage)
         private val stageNote: TextView = itemView.findViewById(R.id.tv_tool_in_stage)
         private val stageButton: View = itemView.findViewById(R.id.btn_tool_stage)
+        private var recoveryCard: View? = null
+
+        private fun bindRecovery(item: ChatMessage.ToolCall) {
+            val hint = recovery?.takeIf { recoveryRow == item.id && it.callId == item.callId && item.isError && !item.isRunning }
+            if (hint == null) {
+                recoveryCard?.visibility = View.GONE
+                return
+            }
+            val card = recoveryCard ?: itemView.findViewById<android.view.ViewStub>(R.id.stub_recovery).inflate()
+                .also { recoveryCard = it }
+            card.visibility = View.VISIBLE
+            val paste = hint.action == ChatRecovery.Action.PASTE_TEXT
+            card.findViewById<TextView>(R.id.recovery_heading).setText(if (paste) R.string.recovery_paste else R.string.recovery_change)
+            card.findViewById<TextView>(R.id.recovery_body).setText(if (paste) R.string.recovery_paste_body else R.string.recovery_change_body)
+            card.findViewById<View>(R.id.recovery_accept).setOnClickListener { onRecovery?.invoke(hint, RecoveryClick.OPEN) }
+            card.findViewById<View>(R.id.recovery_why).setOnClickListener { onRecovery?.invoke(hint, RecoveryClick.WHY) }
+            card.findViewById<View>(R.id.recovery_dismiss).setOnClickListener { onRecovery?.invoke(hint, RecoveryClick.DISMISS) }
+        }
         private var boundId: Long = -1L
 
         fun bind(item: ChatMessage.ToolCall) {
+            bindRecovery(item)
             val context = itemView.context
             val expanded = item.id in expandedToolCalls
             boundId = item.id

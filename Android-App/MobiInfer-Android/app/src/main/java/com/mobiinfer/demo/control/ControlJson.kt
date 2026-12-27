@@ -127,11 +127,24 @@ internal object ControlJson {
         base["text"] = e.text
         base["conversation"] = e.conversation
         base["byDecision"] = e.byDecision
+        e.trace?.let {
+            base["runId"] = it.runId
+            base["turn"] = it.turn
+            base["elapsedMs"] = it.elapsedMs
+            if (it.callId != null) base["callId"] = it.callId
+        }
         when (e) {
             is AppEvent.ToolCalled -> base["tool"] = e.tool
             is AppEvent.ToolFinished -> {
                 base["tool"] = e.tool
                 base["ok"] = e.ok
+                base["consecutiveFailures"] = e.consecutiveFailures
+                e.failure?.let { base["failure"] = it.name.lowercase() }
+                e.durationMs?.let { base["durationMs"] = it }
+            }
+            is AppEvent.RunFinished -> {
+                base["outcome"] = e.outcome.name.lowercase()
+                e.stopReason?.let { base["stopReason"] = it.name.lowercase() }
             }
             else -> Unit
         }

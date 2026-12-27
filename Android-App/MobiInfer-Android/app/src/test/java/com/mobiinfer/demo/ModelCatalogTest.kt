@@ -58,6 +58,17 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun defaultDecisionDownloadMatchesThePublishedQ4Bundle() {
+        val model = requireNotNull(ModelCatalog.defaultModelForRole(ModelRole.DECISION, RuntimeBackend.CPU, deviceRamGb = 12))
+        assertEquals("Qwen3-1.7B-Q4_K_M.gguf", model.ggufRemotePath)
+        assertEquals("unsloth/Qwen3-1.7B-GGUF", model.hfRepo)
+        assertEquals(model.hfRepo, model.msRepo)
+        assertEquals(1_107_409_472L, model.ggufBytes)
+        assertEquals(model.ggufBytes, model.totalBytes)
+        assertEquals("dc4836c71a28a136d2a5b782b8465b6f", model.ggufMd5)
+    }
+
+    @Test
     fun decisionRoleCatalogExposesCompactAndDory2ModelsWithCorrectDefaults() {
         val decision16 = ModelCatalog.curatedModelsFor(
             backend = RuntimeBackend.NPU_HEXAGON,

@@ -35,6 +35,7 @@ import com.mobiinfer.demo.ModelPrefsStore
 import com.mobiinfer.demo.R
 import com.mobiinfer.demo.agent.AgentRuntimeProvider
 import com.mobiinfer.demo.agent.decision.DecisionEngine
+import com.mobiinfer.demo.agent.decision.ChatRecovery
 import com.mobiinfer.demo.agent.decision.DecisionLedger
 import com.mobiinfer.demo.agent.decision.DecisionStore
 import com.mobiinfer.demo.agent.decision.Verdict
@@ -214,6 +215,9 @@ class AgentAccessActivity : AppCompatActivity() {
             .setTitle(CapabilityText.label(this, capability).replaceFirstChar { it.titlecase() })
             .setItems(choices.map(::answer).toTypedArray()) { _, which ->
                 consent.set(capability, choices[which])
+                if (capability == Capability.DECISIONS && choices[which] == Consent.DENY) {
+                    AgentRuntimeProvider.peek()?.recovery?.invalidate()
+                }
                 refresh()
             }
         if (capability.risk == Risk.CRITICAL) builder.setMessage(R.string.agent_access_always_note)
@@ -364,6 +368,17 @@ class AgentAccessActivity : AppCompatActivity() {
     /** The rules the agent wrote: how many calls they made today, then each with its switch and a box to try it on. */
     private fun addDecisions() {
         content.addView(heading(R.string.agent_access_section_decisions))
+        val prefs = ModelPrefsStore.prefs(this)
+        content.addView(MaterialSwitch(this).apply {
+            text = getString(R.string.recovery_title)
+            isEnabled = consent.choice(Capability.DECISIONS) != Consent.DENY
+            isChecked = isEnabled && prefs.getBoolean(ChatRecovery.KEY, false)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(ChatRecovery.KEY, on).apply()
+                if (!on) AgentRuntimeProvider.peek()?.recovery?.invalidate()
+            }
+        })
+        content.addView(body(R.string.recovery_description))
         content.addView(body(R.string.agent_access_decisions_intro))
         val ledger = AgentRuntimeProvider.decisionLedger(this)
         content.addView(

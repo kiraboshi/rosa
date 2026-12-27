@@ -118,4 +118,10 @@
             android:textSize="12sp"
             android:visibility="gone" />
     </LinearLayout>
+    <ViewStub
+        android:id="@+id/stub_recovery"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:layout="@layout/view_chat_recovery" />
 </LinearLayout>
