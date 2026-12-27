@@ -1,6 +1,7 @@
 package com.mobiinfer.demo.agent
 
 import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.ReplyChoices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -61,6 +62,12 @@ class AgentRuntime(
 ) {
     /** Installed by the provider before publishing the runtime. */
     internal var recovery: ChatRecovery? = null
+    internal var replyChoices: ReplyChoices? = null
+
+    internal fun invalidateSuggestions() {
+        recovery?.invalidate()
+        replyChoices?.invalidate()
+    }
 
     private class Run(val loop: AgentLoop, val job: Job, @Volatile var byDecision: Boolean) {
         val stopRequested = AtomicBoolean(false)
@@ -163,6 +170,7 @@ class AgentRuntime(
         }
         publish()
         // Before the job starts, so no step of the run comes before it.
+        replyChoices?.invalidate()
         note(events.started(byDecision))
         job.start()
         return true
@@ -182,7 +190,7 @@ class AgentRuntime(
         if (!byDecision && questions?.answer(trimmed) == true) return true
         synchronized(lock) {
             val current = run ?: return false
-            recovery?.invalidate()
+            invalidateSuggestions()
             if (byDecision) current.byDecision = true
             val message = userMessage(trimmed)
             steering += message
@@ -196,7 +204,7 @@ class AgentRuntime(
     fun abort() {
         val current = synchronized(lock) { run } ?: return
         current.stopRequested.set(true)
-        recovery?.invalidate()
+        invalidateSuggestions()
         current.loop.abort()
         current.sideWork.cancel()
     }
@@ -356,7 +364,16 @@ class AgentRuntime(
             synchronized(lock) {
                 if (run === current) run = null
                 publish()
-                note(events.finished(projection.snapshot().failure, current?.stopRequested?.get() == true, current?.byDecision == true))
+                val snapshot = projection.snapshot()
+                val end = events.finished(snapshot.failure, current?.stopRequested?.get() == true, current?.byDecision == true)
+                note(end)
+                // Only the final, visible reply can invite a follow-up. Intermediate
+                // turns and the prefix kept in the public event stream are unsuitable.
+                val last = snapshot.items.lastOrNull() as? RunItem.Reply
+                if (!end.byDecision && end.outcome == AppEvent.Outcome.COMPLETED &&
+                    last != null && !last.streaming && last.message.stopReason == StopReason.STOP) {
+                    replyChoices?.submit(sessionId, last.message.text)
+                }
             }
         }
     }

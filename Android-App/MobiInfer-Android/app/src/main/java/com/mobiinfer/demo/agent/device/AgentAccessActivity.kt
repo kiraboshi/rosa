@@ -36,6 +36,7 @@ import com.mobiinfer.demo.R
 import com.mobiinfer.demo.agent.AgentRuntimeProvider
 import com.mobiinfer.demo.agent.decision.DecisionEngine
 import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.ReplyChoices
 import com.mobiinfer.demo.agent.decision.DecisionLedger
 import com.mobiinfer.demo.agent.decision.DecisionStore
 import com.mobiinfer.demo.agent.decision.Verdict
@@ -216,7 +217,7 @@ class AgentAccessActivity : AppCompatActivity() {
             .setItems(choices.map(::answer).toTypedArray()) { _, which ->
                 consent.set(capability, choices[which])
                 if (capability == Capability.DECISIONS && choices[which] == Consent.DENY) {
-                    AgentRuntimeProvider.peek()?.recovery?.invalidate()
+                    AgentRuntimeProvider.peek()?.invalidateSuggestions()
                 }
                 refresh()
             }
@@ -379,6 +380,16 @@ class AgentAccessActivity : AppCompatActivity() {
             }
         })
         content.addView(body(R.string.recovery_description))
+        content.addView(MaterialSwitch(this).apply {
+            text = getString(R.string.reply_choices_title)
+            isEnabled = consent.choice(Capability.DECISIONS) != Consent.DENY
+            isChecked = isEnabled && prefs.getBoolean(ReplyChoices.KEY, false)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(ReplyChoices.KEY, on).apply()
+                if (!on) AgentRuntimeProvider.peek()?.replyChoices?.invalidate()
+            }
+        })
+        content.addView(body(R.string.reply_choices_description))
         content.addView(body(R.string.agent_access_decisions_intro))
         val ledger = AgentRuntimeProvider.decisionLedger(this)
         content.addView(

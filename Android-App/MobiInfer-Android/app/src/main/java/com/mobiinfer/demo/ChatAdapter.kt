@@ -31,6 +31,7 @@ import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.mobiinfer.demo.agent.ToolCallText
 import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.ReplyChoices
 import com.mobiinfer.demo.agent.ui.UiPanels
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.tables.TablePlugin
@@ -51,6 +52,20 @@ class ChatAdapter(
     internal var onRecovery: ((ChatRecovery.Suggestion, RecoveryClick) -> Unit)? = null
     private var recovery: ChatRecovery.Suggestion? = null
     private var recoveryRow: Long? = null
+    internal var onReplyChoice: ((ReplyChoices.Offer, String) -> Unit)? = null
+    private var choices: ReplyChoices.Offer? = null
+    private var choicesRow: Long? = null
+
+    internal fun showReplyChoices(row: Long?, item: ReplyChoices.Offer?) {
+        if (choicesRow == row && choices === item) return
+        val previous = choicesRow
+        choicesRow = row
+        choices = item
+        for (id in listOfNotNull(previous, row).distinct()) {
+            val position = indexOf(id)
+            if (position >= 0) notifyItemChanged(position)
+        }
+    }
 
     /** Bind to a chat row ID, since model-provided call IDs can repeat between runs. */
     internal fun showRecovery(row: Long?, item: ChatRecovery.Suggestion?) {
@@ -1008,7 +1023,26 @@ class ChatAdapter(
         private var lastCodeBlockSource: String? = null
         private var lastExtractedCodeBlocks: List<MarkdownCodeBlockExtractor.CodeBlock> = emptyList()
 
+        private val replies: com.google.android.material.chip.ChipGroup = itemView.findViewById(R.id.reply_choices)
+
+        private fun bindChoices(item: ChatMessage.AiMessage) {
+            replies.removeAllViews()
+            replies.visibility = View.GONE
+            val offer = choices?.takeIf {
+                item.id == choicesRow && !item.isGenerating && !item.waitingForImage && !item.isLoadingPlaceholder
+            } ?: return
+            for (option in offer.options) {
+                val button = MaterialButton(replies.context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+                button.isAllCaps = false
+                button.text = option
+                button.setOnClickListener { onReplyChoice?.invoke(offer, option) }
+                replies.addView(button, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            replies.visibility = View.VISIBLE
+        }
+
         fun bind(item: ChatMessage.AiMessage) {
+            bindChoices(item)
             // A tool turn leaves the assistant bubble empty while the image is
             // being drawn: showing it would stack a second model header with no
             // content above the picture.
