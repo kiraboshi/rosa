@@ -32,7 +32,7 @@ class ReplyChoicesTest {
 
     @Test fun readsOnlyTheClosingOfferEvenOnLongReplies() {
         choices.submit("chat", "<think>private</think>" + "Internal notes. ".repeat(1000) + train)
-        assertEquals(listOf(train), inputs)
+        assertEquals(listOf("$train\nLabel:"), inputs)
         val item = requireNotNull(choices.offer.value)
         assertEquals(listOf("the earlier arrival", "the cheaper fare"), item.options)
         assertEquals("chat", item.conversation)

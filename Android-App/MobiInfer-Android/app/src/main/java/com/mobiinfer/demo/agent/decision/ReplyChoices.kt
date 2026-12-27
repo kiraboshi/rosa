@@ -34,7 +34,10 @@ internal class ReplyChoices(
         job = scope.launch {
             val verdict = try {
                 withTimeoutOrNull(DecisionEngine.CLASSIFY_TIMEOUT_MS) {
-                    local.judge(RULE, listOf(AppEvent.ReplyFinished(item.ending, null, false)))
+                    // End the classifier input with the field to predict so small
+                    // models also recognize declarative offers without a question mark.
+                    val input = AppEvent.ReplyFinished(item.ending + "\nLabel:", null, false)
+                    local.judge(RULE, listOf(input))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -84,22 +87,26 @@ internal class ReplyChoices(
             """.trimIndent(),
         )
 
+        // Parsing vocabulary for model output, independent of the app's display language.
+        private const val ZH_PROMPT = "你想要?|您想要?|你更喜欢|你更喜歡|我可以|请选择|請選擇"
+        private const val ZH_OR = "还是|還是|或者"
+        private const val ZH_QUESTION = "选择|選擇|哪个|哪個|哪种|哪種"
         private val sentence = Regex("""(?<=[.!?])\s+|(?<=[。！？])""")
         private val prompt = Regex(
             """^(?:if you(?:['’]d like| want| like),?\s+)?""" +
                 """(?:(?:would|do) you (?:prefer|like|want)(?: me to)?|would you rather|""" +
                 """(?:should|shall|can) (?:I|we)|I (?:can|could)|we (?:can|could)|""" +
                 """(?:please )?(?:choose|pick|select)(?: one)?|which (?:one|option|would you (?:prefer|like))|""" +
-                """möchtest du|möchten Sie|soll ich|ich kann|wähle|你想要?|您想要?|你更喜欢|你更喜歡|我可以|请选择|請選擇)""" +
+                """möchtest du|möchten Sie|soll ich|ich kann|wähle|$ZH_PROMPT)""" +
                 """(?:\s+|[,:：，]\s*|(?<=[\u3400-\u9fff]))""",
             RegexOption.IGNORE_CASE,
         )
         private val bullet = Regex("""^(?:[-*•]\s+|(?:\d{1,2}[.)、]|[A-D][.)])\s*)(.+)$""")
-        private val or = Regex("""\s+(?:or|oder)\s+|还是|還是|或者""", RegexOption.IGNORE_CASE)
+        private val or = Regex("""\s+(?:or|oder)\s+|$ZH_OR""", RegexOption.IGNORE_CASE)
         private val comma = Regex("""[,，、]\s*""")
         private val between = Regex("""^between\s+(.+?)\s+and\s+(.+)$""", RegexOption.IGNORE_CASE)
         private val softWrap = Regex("""\s*\n\s*""")
-        private val question = Regex("""(?:which|choose|pick|prefer|möchtest|welche|选择|選擇|哪个|哪個|哪种|哪種)""", RegexOption.IGNORE_CASE)
+        private val question = Regex("""(?:which|choose|pick|prefer|möchtest|welche|$ZH_QUESTION)""", RegexOption.IGNORE_CASE)
 
         /** Work from the end of the full reply, before the general event stream cuts its prefix.
          * Never promote examples in code, hidden reasoning, links or quoted material. */
