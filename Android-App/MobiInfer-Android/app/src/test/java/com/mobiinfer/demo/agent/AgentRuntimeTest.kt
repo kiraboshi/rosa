@@ -582,7 +582,7 @@ class AgentRuntimeTest {
         assertEquals(AppEvent.cut(longReply), events.filterIsInstance<AppEvent.ReplyFinished>().single().text)
         runtime.eventsOf { runtime.start(emptyList(), userMessage("follow up"), "chat", byDecision = true) }
         assertNull(choices.offer.value)
-        assertEquals(listOf("$ending\nLabel:"), judged)
+        assertEquals(listOf("$ending\nIs the user being offered a choice?"), judged)
         assertEquals(3, llm.requests.size)
     }
 

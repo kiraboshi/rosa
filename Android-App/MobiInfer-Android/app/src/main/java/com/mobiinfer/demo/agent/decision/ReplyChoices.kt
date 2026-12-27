@@ -34,9 +34,9 @@ internal class ReplyChoices(
         job = scope.launch {
             val verdict = try {
                 withTimeoutOrNull(DecisionEngine.CLASSIFY_TIMEOUT_MS) {
-                    // End the classifier input with the field to predict so small
-                    // models also recognize declarative offers without a question mark.
-                    val input = AppEvent.ReplyFinished(item.ending + "\nLabel:", null, false)
+                    // Put the decision question after the excerpt. A list or an
+                    // offer expressed as a statement may have no question mark.
+                    val input = AppEvent.ReplyFinished(item.ending + "\n" + RULE.description, null, false)
                     local.judge(RULE, listOf(input))
                 }
             } catch (e: CancellationException) {
@@ -71,7 +71,7 @@ internal class ReplyChoices(
         private const val WINDOW = 640
         private val RULE = DecisionStore.Rule(
             name = "reply-choices",
-            description = "Does the assistant offer alternatives for the user to pick?",
+            description = "Is the user being offered a choice?",
             on = listOf(AppEvent.KIND_REPLY),
             filter = null,
             labels = listOf("choice", "none"),
