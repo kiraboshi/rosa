@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reply_choices_title">回覆選項</string>
+    <string name="reply_choices_description">如果回覆末尾提供了選項，裝置上的模型會檢查結尾。輕觸選項即可將其加入草稿，只有你能傳送。</string>
     <string name="recovery_title">聊天復原建議</string>
     <string name="recovery_description">工具連續失敗後，使用本機模型在聊天中建議下一步。模型忙碌時，可能要等到本次執行結束。</string>
     <string name="recovery_local">聊天復原建議 · 本機處理</string>

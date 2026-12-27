@@ -45,6 +45,12 @@ Tools can use the network independently of the chat model. Web search sends a qu
 
 A **skill** gives Rosa reusable instructions. A **plugin** adds tools written in JavaScript and run in QuickJS. A **decision rule** watches for an event and can act on it. Try asking **“When a tool fails, tell me.”** Rosa shows you the rule before saving it. You can test or disable it in **Permissions & access**.
 
+### Reply choices
+
+Turn on **Permissions & access → Decisions → Reply choices** to see two to four buttons when Rosa ends a reply with a choice. For example, “Would you prefer a summary or a table?” offers **a summary** and **a table**. Tap one to add it to the end of your draft. You can edit it before sending.
+
+Rosa takes the options from the answer and asks a model on this phone to check the ending, even when the conversation uses an online model. If the local model is unavailable or unsure, the reply stays as it is. The buttons are temporary and do not become part of the conversation history.
+
 ### Chat recovery
 
 To get help when an agent tool gets stuck, enable **Permissions & access → Decisions → Chat recovery**. After two consecutive timeouts, connection failures or read/write failures on the same target, Rosa can suggest pasting the missing text or trying another approach. The suggestion appears under the failed tool call. It may arrive after the run finishes if the local model is busy.

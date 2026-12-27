@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reply_choices_title">Antwortoptionen</string>
+    <string name="reply_choices_description">Wenn eine Antwort Optionen anbietet, prüft ein Modell auf diesem Gerät das Ende der Antwort. Tippe auf eine Option, um sie dem Entwurf hinzuzufügen. Nur du kannst ihn senden.</string>
     <string name="recovery_title">Chat-Hilfe</string>
     <string name="recovery_description">Wenn ein Werkzeug wiederholt fehlschlägt, schlägt ein lokales Modell einen nächsten Schritt vor. Bei Auslastung kann der Vorschlag erst am Ende erscheinen.</string>
     <string name="recovery_local">Chat-Hilfe · Auf diesem Gerät</string>

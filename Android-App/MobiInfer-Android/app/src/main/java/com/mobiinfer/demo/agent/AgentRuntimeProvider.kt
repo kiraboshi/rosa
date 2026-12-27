@@ -37,6 +37,7 @@ import com.mobiinfer.demo.agent.device.ToolOffer
 import com.mobiinfer.demo.agent.device.Workspace
 import com.mobiinfer.demo.agent.decision.DecisionEngine
 import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.ReplyChoices
 import com.mobiinfer.demo.agent.decision.DecisionGate
 import com.mobiinfer.demo.agent.decision.DecisionLedger
 import com.mobiinfer.demo.agent.decision.DecisionSettings
@@ -688,6 +689,11 @@ object AgentRuntimeProvider {
                 )
             },
             fallback = sharedLocal,
+        )
+        runtime.replyChoices = ReplyChoices(
+            scope = scope,
+            local = dedicatedLocal,
+            enabled = { prefs.getBoolean(ReplyChoices.KEY, false) && gate.decision(Capability.DECISIONS) != Consent.DENY },
         )
         runtime.recovery = ChatRecovery(
             scope = scope,

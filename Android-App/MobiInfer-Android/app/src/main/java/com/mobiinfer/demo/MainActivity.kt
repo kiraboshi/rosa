@@ -64,6 +64,7 @@ import com.mobiinfer.demo.agent.AgentRuntimeProvider
 import com.mobiinfer.demo.agent.AgentTranscript
 import com.mobiinfer.demo.agent.AppEvent
 import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.ReplyChoices
 import com.mobiinfer.demo.agent.ChatTranscript
 import com.mobiinfer.demo.agent.RunSnapshot
 import com.mobiinfer.demo.agent.SlashCommand
@@ -1106,9 +1107,10 @@ class MainActivity : AppCompatActivity() {
         // An agent run of the conversation being opened again is the exception:
         // a rebuilt screen finds it going and picks it up below.
         if (currentConversationId != null && currentConversationId != id) {
-            AgentRuntimeProvider.peek()?.recovery?.invalidate()
+            AgentRuntimeProvider.peek()?.invalidateSuggestions()
         }
         chatAdapter.showRecovery(null, null)
+        chatAdapter.showReplyChoices(null, null)
         cancelBottomSettleAnchor()
         cancelActiveGeneration(keepAgentRunFor = id)
         cancelActiveImagePrefill()
@@ -1212,6 +1214,7 @@ class MainActivity : AppCompatActivity() {
             // hands the finished conversation over, so there is nothing to replay.
             val run = runAwaitingScreen(id)
             if (run != null) renderAgentRun(run)
+            renderReplyChoices()
             renderRecovery()
 
             pendingRestore = restoreContext && loaded.isNotEmpty() && run == null
@@ -1428,6 +1431,7 @@ class MainActivity : AppCompatActivity() {
             prepareDetachCurrent = {
                 // Detach and silence the doomed conversation immediately so
                 // neither onStop() nor openConversation() can re-save it.
+                AgentRuntimeProvider.peek()?.invalidateSuggestions()
                 cancelActiveGeneration()
                 cancelActiveImagePrefill()
                 cancelImageJob()
@@ -4080,14 +4084,14 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             is ComposerSendAction.SendImageGeneration -> {
-                AgentRuntimeProvider.peek()?.recovery?.invalidate()
+                AgentRuntimeProvider.peek()?.invalidateSuggestions()
                 clearStagedImage()
                 beginImageGeneration(action.prompt)
                 return
             }
             is ComposerSendAction.SendStagedImage -> {
                 val consumed = imageAttachmentCoordinator.consumeForSend() ?: return
-                AgentRuntimeProvider.peek()?.recovery?.invalidate()
+                AgentRuntimeProvider.peek()?.invalidateSuggestions()
                 val effectiveDoc = currentDoc?.refitToContext(
                     LlamaEngine.getContextSize(applicationContext),
                     LlamaEngine.getMaxContextSize(applicationContext)
@@ -4109,7 +4113,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             is ComposerSendAction.SendTextOrDocument -> {
-                AgentRuntimeProvider.peek()?.recovery?.invalidate()
+                AgentRuntimeProvider.peek()?.invalidateSuggestions()
                 val effectiveDoc = currentDoc?.refitToContext(
                     LlamaEngine.getContextSize(applicationContext),
                     LlamaEngine.getMaxContextSize(applicationContext)
@@ -4870,6 +4874,10 @@ class MainActivity : AppCompatActivity() {
     /** Draws the agent's run into the chat list for as long as this screen lives. */
     private fun startAgentRendering() {
         chatAdapter.onRecovery = ::onRecovery
+        chatAdapter.onReplyChoice = ::onReplyChoice
+        lifecycleScope.launch {
+            AgentRuntimeProvider.get(applicationContext).replyChoices?.offer?.collect { renderReplyChoices() }
+        }
         lifecycleScope.launch {
             AgentRuntimeProvider.get(applicationContext).snapshot.collect { snapshot -> renderAgentRun(snapshot) }
         }
@@ -4879,6 +4887,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var recoveryDialog: AlertDialog? = null
+
+    private fun renderReplyChoices() {
+        val offer = AgentRuntimeProvider.peek()?.replyChoices?.offer?.value
+            ?.takeIf { !isLoadingConversation && it.conversation == currentConversationId }
+        val reply = messages.lastOrNull() as? ChatMessage.AiMessage
+        if (offer == null || reply == null || reply.isGenerating || !offer.matches(reply.text)) {
+            chatAdapter.showReplyChoices(null, null)
+            return
+        }
+        chatAdapter.showReplyChoices(reply.id, offer)
+        if (autoFollowStreaming) scrollToBottom(onlyIfFollowing = true)
+    }
+
+    private fun onReplyChoice(offer: ReplyChoices.Offer, option: String) {
+        if (isLoadingConversation || !etInput.isEnabled || currentConversationId != offer.conversation) return
+        val choices = AgentRuntimeProvider.peek()?.replyChoices ?: return
+        val reply = messages.lastOrNull() as? ChatMessage.AiMessage ?: return
+        if (reply.isGenerating || !offer.matches(reply.text) || option !in offer.options || !choices.consume(offer)) return
+        if (etInput.text?.lastOrNull()?.isWhitespace() == false) etInput.append(" ")
+        etInput.append(option)
+        etInput.setSelection(etInput.length())
+        etInput.requestFocus()
+        WindowCompat.getInsetsController(window, etInput).show(WindowInsetsCompat.Type.ime())
+    }
 
     private fun renderRecovery() {
         val hint = AgentRuntimeProvider.peek()?.recovery?.suggestion?.value
@@ -4996,6 +5028,7 @@ class MainActivity : AppCompatActivity() {
         chatAdapter.submitList(messages.toList()) { if (autoFollowStreaming) scrollToBottom() }
         persistCurrentConversation()
         AgentRuntimeProvider.peek()?.markResultTaken(snapshot)
+        renderReplyChoices()
         // Plain chat continues from the stored conversation, which now holds the agent's turns.
         if (::engine.isInitialized) {
             val turns = ConversationStore.toHistoryTurns(messages)
@@ -5224,6 +5257,7 @@ class MainActivity : AppCompatActivity() {
             val inferenceStartNs = System.nanoTime()
             if (resetStatsForTextOnlyTurn) engine.resetPerformanceStats()
             var fullResponse = StringBuilder()
+            var completedReply = false
             val firstTokenSeen = AtomicBoolean(false)
             var toolInvoked = false
             var streamError: Throwable? = null
@@ -5309,6 +5343,7 @@ class MainActivity : AppCompatActivity() {
                             formatStreamErrorMessage(cause)
                         } else null
                         val finalStatus = errorNotice ?: contextLimitToastMsg
+                        completedReply = cause == null && truncationInfo.reason == TruncationReason.NONE
                         val excludeUserFromHistory = cause != null &&
                             cause !is CancellationException &&
                             (fullResponse.isEmpty() || ServerFirstChatBridge.isContextOverflowError(cause))
@@ -5468,8 +5503,12 @@ class MainActivity : AppCompatActivity() {
                 // Any stray protocol text must never reach the screen.
                 val raw = fullResponse.toString()
                 val clean = ImageTool.strip(raw)
-                if (clean != raw) {
-                    withContext(Dispatchers.Main) { setAiText(aiMsgId, clean, isGenerating = false) }
+                withContext(Dispatchers.Main) {
+                    if (clean != raw) setAiText(aiMsgId, clean, isGenerating = false)
+                    if (completedReply && generationJob === selfJob && conversationId == currentConversationId &&
+                        messages.lastOrNull()?.id == aiMsgId) {
+                        AgentRuntimeProvider.peek()?.replyChoices?.submit(conversationId, clean)
+                    }
                 }
             }
             } finally {

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reply_choices_title">Reply choices</string>
+    <string name="reply_choices_description">When a reply ends with options, a model on this phone checks the ending. Tap a choice to add it to your draft. Only you can send it.</string>
     <string name="recovery_title">Chat recovery</string>
     <string name="recovery_description">After repeated tool failures, use a local model to suggest a next step in chat. If the model is busy, suggestions may wait until the run ends.</string>
     <string name="recovery_local">Chat recovery · On this phone</string>

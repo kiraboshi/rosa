@@ -1,6 +1,7 @@
 package com.mobiinfer.demo.agent
 
 import com.mobiinfer.demo.agent.decision.ChatRecovery
+import com.mobiinfer.demo.agent.decision.ReplyChoices
 import com.mobiinfer.demo.agent.decision.Classifier
 import com.mobiinfer.demo.agent.decision.Verdict
 import kotlinx.coroutines.CompletableDeferred
@@ -560,6 +561,29 @@ class AgentRuntimeTest {
         assertEquals(listOf("run_started", "prompt", "run_finished"), ended.map { it.kind })
         assertEquals("boom in the engine", (ended.last() as AppEvent.RunFinished).text)
         assertEquals(AppEvent.Outcome.FAILED, (ended.last() as AppEvent.RunFinished).outcome)
+    }
+
+    @Test
+    fun onlyTheCompletedUserRunOffersChoicesAndItsPublicEventStaysBounded() {
+        val ending = "Would you prefer tea or coffee?"
+        val longReply = "Background. ".repeat(300) + ending
+        val llm = Scripted { index -> if (index == 1) looking() else answer(longReply) }
+        scope = CoroutineScope(Job() + Dispatchers.Default)
+        val runtime = AgentRuntime(llm, scope, { listOf(echo) }, { "be brief" })
+        val judged = CopyOnWriteArrayList<String>()
+        val choices = ReplyChoices(scope, Classifier { _, events ->
+            judged.add(events.single().text)
+            Verdict.Decided("choice", 0.97, "")
+        }, { true })
+        runtime.replyChoices = choices
+        val events = runtime.eventsOf { runtime.start(emptyList(), userMessage("go"), "chat") }
+        val offer = runBlocking { withTimeout(5_000) { choices.offer.first { it != null }!! } }
+        assertEquals(listOf("tea", "coffee"), offer.options)
+        assertEquals(AppEvent.cut(longReply), events.filterIsInstance<AppEvent.ReplyFinished>().single().text)
+        runtime.eventsOf { runtime.start(emptyList(), userMessage("follow up"), "chat", byDecision = true) }
+        assertNull(choices.offer.value)
+        assertEquals(listOf(ending), judged)
+        assertEquals(3, llm.requests.size)
     }
 
     @Test
