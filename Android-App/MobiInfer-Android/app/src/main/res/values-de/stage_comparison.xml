@@ -1,0 +1,19 @@
+<resources>
+    <string name="stage_compare_remote">Online vergleichen</string>
+    <string name="stage_update_remote">Online aktualisieren</string>
+    <string name="stage_compare">Optionen vergleichen</string>
+    <string name="stage_create_online">Vergleiche online erstellen</string>
+    <string name="stage_update_online">Vergleiche online aktualisieren</string>
+    <string name="stage_sharing">Bei der gewählten Aktion kann das Ende der letzten Antwort an das Online-Modell gesendet werden. Das Modell für den Chat bleibt gleich.</string>
+    <string name="stage_building">Optionen werden verglichen…</string>
+    <string name="stage_failed">Kein Vergleich verfügbar. Versuche es mit einem geladenen Modell und einer Antwort mit zwei bis vier Optionen.</string>
+    <string name="stage_update">Mit letzter Antwort aktualisieren</string>
+    <string name="stage_draft">Zum Entwurf hinzufügen</string>
+    <string name="stage_local">Auf dem Gerät</string>
+    <string name="stage_online">Online-Modell</string>
+    <string name="stage_fallback">Gerätemodell verwendet</string>
+    <string name="stage_wait">Warte auf eine vollständige Antwort</string>
+    <string name="stage_new">Neue Antwort verfügbar</string>
+    <string name="stage_retry">Erneut versuchen</string>
+    <string name="stage_close">Schließen</string>
+</resources>

@@ -41,6 +41,12 @@ Local inference runs on the device. **Online** sends the selected conversation, 
 
 Tools can use the network independently of the chat model. Web search sends a query, plugins can make HTTP requests, and optional OpenRouter evaluation sends the content a decision rule needs to judge. Check the requested access before sharing sensitive information.
 
+### Compare options in Stage
+
+On a tablet or unfolded phone, tap **Compare options** beside a completed reply. Rosa turns two to four alternatives into selectable cards. Select one and tap **Add to draft** to append its name without sending. After another reply, tap **Update from latest reply** to rebuild the comparison. **Close** brings back the activity monitor.
+
+Comparisons use a local decision model or an available local chat server by default. In **Settings → Online model**, **Create comparisons online** and **Update comparisons online** are independent and both start off. When enabled, the corresponding button says **Compare online** or **Update online**. Tapping it can send up to the last 2,400 characters of the visible reply to the configured provider, even in a local chat. The chat route stays unchanged. Rosa checks online permission and tries a local model if the online request is unavailable or unusable.
+
 ## Teach Rosa a routine
 
 A **skill** gives Rosa reusable instructions. A **plugin** adds tools written in JavaScript and run in QuickJS. A **decision rule** watches for an event and can act on it. Try asking **“When a tool fails, tell me.”** Rosa shows you the rule before saving it. You can test or disable it in **Permissions & access**.

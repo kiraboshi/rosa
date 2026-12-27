@@ -53,6 +53,7 @@ import com.mobiinfer.demo.agent.decision.DecisionSettings
 import com.mobiinfer.demo.agent.decision.DecisionStore
 import com.mobiinfer.demo.agent.online.OnlineChatSource
 import com.mobiinfer.demo.agent.online.OnlineSettings
+import com.mobiinfer.demo.agent.ui.StageComparison
 import com.mobiinfer.demo.agent.online.Thinking
 import com.mobiinfer.demo.agent.secrets.SecretNames
 import com.mobiinfer.demo.agent.secrets.Secrets
@@ -2795,6 +2796,14 @@ class ModelManagerActivity : AppCompatActivity() {
      */
     private fun setupOnlineModel() {
         val prefs = ModelPrefsStore.prefs(this)
+        fun bindStageSwitch(id: Int, action: StageComparison.Action) {
+            findViewById<MaterialSwitch>(id).apply {
+                isChecked = prefs.getBoolean(action.key, false)
+                setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(action.key, on).apply() }
+            }
+        }
+        bindStageSwitch(R.id.stage_create_online, StageComparison.Action.CREATE)
+        bindStageSwitch(R.id.stage_update_online, StageComparison.Action.UPDATE)
         val field = findViewById<TextInputEditText>(R.id.et_online_key)
         val status = findViewById<TextView>(R.id.tv_online_key_status)
         val remove = findViewById<MaterialButton>(R.id.btn_online_key_remove)

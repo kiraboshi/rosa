@@ -1,0 +1,19 @@
+<resources>
+    <string name="stage_compare_remote">Compare online</string>
+    <string name="stage_update_remote">Update online</string>
+    <string name="stage_compare">Compare options</string>
+    <string name="stage_create_online">Create comparisons online</string>
+    <string name="stage_update_online">Update comparisons online</string>
+    <string name="stage_sharing">When you tap Compare or Update in the expanded pane, the enabled action can send the end of the latest reply to your online model. Chat routing stays the same.</string>
+    <string name="stage_building">Comparing options…</string>
+    <string name="stage_failed">No comparison available. Try a reply with two to four alternatives and a ready model.</string>
+    <string name="stage_update">Update from latest reply</string>
+    <string name="stage_draft">Add to draft</string>
+    <string name="stage_local">On device</string>
+    <string name="stage_online">Online model</string>
+    <string name="stage_fallback">Used device model instead</string>
+    <string name="stage_wait">Waiting for a completed reply</string>
+    <string name="stage_new">New reply available</string>
+    <string name="stage_retry">Try again</string>
+    <string name="stage_close">Close</string>
+</resources>

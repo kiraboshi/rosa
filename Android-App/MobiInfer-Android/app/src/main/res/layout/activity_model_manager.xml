@@ -1243,6 +1243,29 @@
                             <include
                                 android:id="@+id/row_online_window"
                                 layout="@layout/settings_choice_row" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/stage_create_online"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:minHeight="48dp"
+                                android:text="@string/stage_create_online"
+                                android:textColor="@color/settings_text_primary" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/stage_update_online"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:minHeight="48dp"
+                                android:text="@string/stage_update_online"
+                                android:textColor="@color/settings_text_primary" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/stage_sharing"
+                                android:textColor="@color/settings_text_secondary"
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <!-- Row 3.1d: The rules the agent writes are judged by a
