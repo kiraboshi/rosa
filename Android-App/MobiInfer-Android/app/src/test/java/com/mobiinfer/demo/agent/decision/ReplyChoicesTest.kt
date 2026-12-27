@@ -76,6 +76,17 @@ class ReplyChoicesTest {
         assertTrue(inputs.toString(), inputs.isEmpty())
     }
 
+    @Test fun ambiguousCapabilitiesUseANeutralCueAndCanBeDeclined() {
+        judge = { Verdict.Decided("none", 0.99, "") }
+        val fact = "I can work online or offline."
+        choices.submit("chat", fact)
+        assertEquals(listOf("$fact\nLabel:"), inputs)
+        assertNull(choices.offer.value)
+        judge = { accept }
+        choices.submit("chat", "I can draw a map or list the stops.")
+        assertEquals(listOf("draw a map", "list the stops"), choices.offer.value?.options)
+    }
+
     @Test fun onlyAConfidentLocalChoiceCanShow() {
         for (verdict in listOf(Verdict.None("unavailable"), Verdict.Decided("choice", 0.79, ""),
             Verdict.Decided("none", 1.0, ""), Verdict.Decided("send", 1.0, ""))) {

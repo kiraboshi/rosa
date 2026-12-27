@@ -34,9 +34,10 @@ internal class ReplyChoices(
         job = scope.launch {
             val verdict = try {
                 withTimeoutOrNull(DecisionEngine.CLASSIFY_TIMEOUT_MS) {
-                    // Put the decision question after the excerpt. A list or an
-                    // offer expressed as a statement may have no question mark.
-                    val input = AppEvent.ReplyFinished(item.ending + "\n" + RULE.description, null, false)
+                    // "I can …" may just describe a capability. A leading question
+                    // about offers biases the classifier on those statements.
+                    val cue = if (capability.containsMatchIn(item.ending)) "Label:" else RULE.description
+                    val input = AppEvent.ReplyFinished(item.ending + "\n" + cue, null, false)
                     local.judge(RULE, listOf(input))
                 }
             } catch (e: CancellationException) {
@@ -88,16 +89,19 @@ internal class ReplyChoices(
         )
 
         // Parsing vocabulary for model output, independent of the app's display language.
-        private const val ZH_PROMPT = "你想要?|您想要?|你更喜欢|你更喜歡|我可以|请选择|請選擇"
+        private const val ZH_PROMPT = "你想要?|您想要?|你更喜欢|你更喜歡|请选择|請選擇"
+        private const val ZH_CAPABILITY = "我可以"
         private const val ZH_OR = "还是|還是|或者"
         private const val ZH_QUESTION = "选择|選擇|哪个|哪個|哪种|哪種"
         private val sentence = Regex("""(?<=[.!?])\s+|(?<=[。！？])""")
+        private const val CAPABILITY = """(?:I|we) (?:can|could)|ich kann|$ZH_CAPABILITY"""
+        private val capability = Regex("""^(?:$CAPABILITY)(?![a-z])""", RegexOption.IGNORE_CASE)
         private val prompt = Regex(
             """^(?:if you(?:['’]d like| want| like),?\s+)?""" +
                 """(?:(?:would|do) you (?:prefer|like|want)(?: me to)?|would you rather|""" +
-                """(?:should|shall|can) (?:I|we)|I (?:can|could)|we (?:can|could)|""" +
+                """(?:should|shall|can) (?:I|we)|$CAPABILITY|""" +
                 """(?:please )?(?:choose|pick|select)(?: one)?|which (?:one|option|would you (?:prefer|like))|""" +
-                """möchtest du|möchten Sie|soll ich|ich kann|wähle|$ZH_PROMPT)""" +
+                """möchtest du|möchten Sie|soll ich|wähle|$ZH_PROMPT)""" +
                 """(?:\s+|[,:：，]\s*|(?<=[\u3400-\u9fff]))""",
             RegexOption.IGNORE_CASE,
         )
