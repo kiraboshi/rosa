@@ -58,6 +58,15 @@ class ReplyChoicesTest {
         check("我可以翻譯或者摘要。", "翻譯", "摘要")
     }
 
+    @Test fun keepsCommasInsideAlternatives() {
+        choices.submit("chat", "Would you prefer a short, simple summary or a detailed, technical explanation?")
+        assertEquals(listOf("a short, simple summary", "a detailed, technical explanation"), choices.offer.value?.options)
+        choices.submit("chat", "Choose between 1,000 miles and 2,000 miles.")
+        assertEquals(listOf("1,000 miles", "2,000 miles"), choices.offer.value?.options)
+        choices.submit("chat", "Choose 1,000 miles, 2,000 miles, or 3,000 miles.")
+        assertEquals(listOf("1,000 miles", "2,000 miles", "3,000 miles"), choices.offer.value?.options)
+    }
+
     @Test fun skipsUnrelatedIncompleteOrUnsafeEndingsWithoutLoadingAModel() {
         for (text in listOf(
             " ", "How can I help?", "$train\n\nThanks for reading.", "Tea or coffee is included.",

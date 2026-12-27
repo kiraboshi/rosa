@@ -64,6 +64,8 @@ class ReplyChoicesModelTest {
                 listOf("look for hotels", "compare train fares")),
             Case("formats", "Choose a PDF, a spreadsheet, or a slide deck.",
                 listOf("a PDF", "a spreadsheet", "a slide deck")),
+            Case("commas", "Would you prefer a short, simple summary or a detailed, technical explanation?",
+                listOf("a short, simple summary", "a detailed, technical explanation")),
             Case("steps", "Which would you prefer?\n1. Walk to the station\n2. Take a taxi\n3. Wait for the bus",
                 listOf("Walk to the station", "Take a taxi", "Wait for the bus")),
             Case("follow-up", "I can compare prices or check reviews. Which would you prefer?",

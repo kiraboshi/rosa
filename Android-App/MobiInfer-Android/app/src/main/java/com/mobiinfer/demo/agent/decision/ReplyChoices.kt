@@ -107,7 +107,7 @@ internal class ReplyChoices(
         )
         private val bullet = Regex("""^(?:[-*•]\s+|(?:\d{1,2}[.)、]|[A-D][.)])\s*)(.+)$""")
         private val or = Regex("""\s+(?:or|oder)\s+|$ZH_OR""", RegexOption.IGNORE_CASE)
-        private val comma = Regex("""[,，、]\s*""")
+        private val comma = Regex(""",\s+|[，、]\s*""")
         private val between = Regex("""^between\s+(.+?)\s+and\s+(.+)$""", RegexOption.IGNORE_CASE)
         private val softWrap = Regex("""\s*\n\s*""")
         private val question = Regex("""(?:which|choose|pick|prefer|möchtest|welche|$ZH_QUESTION)""", RegexOption.IGNORE_CASE)
@@ -147,9 +147,13 @@ internal class ReplyChoices(
                 val lead = prompt.find(clean)
                 if (lead == null && (!followUp || offer != final || clean.length > 85)) return null
                 val body = clean.drop(lead?.value?.length ?: 0).trimStart(' ', ':', '：')
-                val pair = between.matchEntire(body)?.groupValues?.drop(1) ?: body.split(or)
-                if (pair.size < 2 || lead == null && pair.first().count { it == ' ' } > 2) return null
-                parts = pair.flatMap { it.trimEnd(',', '，', ' ').split(comma) }
+                val alternatives = between.matchEntire(body)?.groupValues?.drop(1) ?: body.split(or)
+                if (alternatives.size < 2 || lead == null && alternatives.first().count { it == ' ' } > 2) return null
+                // Only expand a comma list with a serial comma before "or".
+                // In "a short, simple summary or a detailed report" the comma belongs to the option.
+                parts = if (alternatives.size == 2 && alternatives.first().lastOrNull() in listOf(',', '，', '、')) {
+                    alternatives.first().dropLast(1).split(comma) + alternatives.last()
+                } else alternatives
                 ending = if (offer == final) final else "$offer $final"
             }
             if (parts.size !in 2..4 || ending.length > WINDOW || ending.any { it in "`<>[]{}" } ||
