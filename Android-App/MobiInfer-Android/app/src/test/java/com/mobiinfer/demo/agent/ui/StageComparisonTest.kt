@@ -59,6 +59,13 @@ class StageComparisonTest {
         assertEquals("x".repeat(2400), StageComparison.excerpt("hidden " + "x".repeat(2400)))
     }
 
+    @Test fun associatesFaresWithTheDescriptiveMentionAfterAnIntroduction() {
+        val intro = "You could take Train or Bus. Train costs £10. Bus costs £5."
+        val rows = StageComparison.parse("Train | costs £10\nBus | costs £5", intro)
+        assertEquals(listOf("costs £10", "costs £5"), rows?.map { it.detail })
+        assertNull(StageComparison.parse("Train | costs £5\nBus | costs £10", intro))
+    }
+
     @Test fun cancellationDoesNotStartAnotherModel() {
         var local = false
         val model = StageComparison({ true }, { true }, { throw CancellationException() }, { local = true; output })

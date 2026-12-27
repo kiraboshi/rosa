@@ -63,14 +63,22 @@ internal class StageComparison(
                 Option(name, detail)
             }
             if (options.distinctBy { it.title.lowercase() }.size != options.size) return null
-            // Never attach one alternative's price or duration to the next one.
+            // A reply can introduce all the names before describing them. Check
+            // each mention up to the next alternative, including repeated names.
             for ((name, detail) in options) {
-                val start = answer.indexOf(name, ignoreCase = true)
-                val end = options.asSequence().filter { it.title != name }
-                    .map { answer.indexOf(it.title, start + name.length, ignoreCase = true) }
-                    .filter { it >= 0 }.minOrNull() ?: answer.length
-                if (!detail.contains(name, ignoreCase = true) &&
-                    !answer.substring(start, end).contains(detail, ignoreCase = true)) return null
+                if (detail.contains(name, ignoreCase = true)) continue
+                var start = answer.indexOf(name, ignoreCase = true)
+                while (start >= 0) {
+                    val after = start + name.length
+                    val pos = answer.indexOf(detail, after, ignoreCase = true)
+                    if (pos < 0) return null
+                    val crossed = options.any {
+                        it.title != name && answer.indexOf(it.title, after, ignoreCase = true) in after until pos
+                    }
+                    if (!crossed) break
+                    start = answer.indexOf(name, after, ignoreCase = true)
+                }
+                if (start < 0) return null
             }
             return options
         }
