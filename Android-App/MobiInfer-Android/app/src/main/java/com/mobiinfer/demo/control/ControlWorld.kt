@@ -66,6 +66,8 @@ internal interface ChatControl {
 internal interface AgentControl {
     suspend fun agentRun(): Map<String, Any?> = unsupported()
     suspend fun agentEvents(limit: Int, conversation: String?): Map<String, Any?> = unsupported()
+    suspend fun agentContext(conversation: String?, trace: String?): Map<String, Any?> = unsupported()
+    suspend fun agentTrace(conversation: String?, trace: String?, limit: Int): Map<String, Any?> = unsupported()
     suspend fun agentTools(): Map<String, Any?> = unsupported()
     suspend fun agentPrompt(): Map<String, Any?> = unsupported()
     suspend fun agentSetPrompt(text: String, append: Boolean): Map<String, Any?> = unsupported()

@@ -126,7 +126,7 @@ object BuiltinSkills {
         await mobi.callTool("calculator", { expression: "12*34" });   // one of: ${UiPanelPolicy.CALLABLE.sorted().joinToString(", ")}
         await mobi.getState();                                        // what the panel saved last time, or null
         await mobi.setState("mode=bar&month=6");                     // kept for this panel between shows
-        await mobi.subscribe((feed) => draw(feed.engine, feed.running)); // what the engine is doing, pushed about every two seconds
+        await mobi.subscribe((feed) => draw(feed.engine, feed.running, feed.trace, feed.inspector.lifecycle, feed.inspector.timeline)); // what the engine is doing, pushed about every two seconds
         ```
 
         - `mobi.send` works only from a tap: call it in a click handler. From anywhere else it fails.

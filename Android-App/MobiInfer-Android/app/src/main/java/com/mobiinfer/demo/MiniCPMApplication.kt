@@ -1,6 +1,7 @@
 package com.mobiinfer.demo
 
 import android.app.Application
+import com.mobiinfer.demo.control.AppTimeline
 import android.content.ComponentCallbacks2
 import android.util.Log
 
@@ -28,6 +29,7 @@ class MiniCPMApplication : Application() {
         CrashReportStore.installUncaughtExceptionHandler(this)
         // Which of the app's screens is in front, for the control endpoint's
         // reading and driving of them; and the endpoint itself, if it is on.
+        AppTimeline.install(this)
         com.mobiinfer.demo.control.ActivityTracker.install(this)
         com.mobiinfer.demo.control.ControlController.restore(this)
     }
@@ -35,6 +37,7 @@ class MiniCPMApplication : Application() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        AppTimeline.note(AppTimeline.Kind.trim, level)
         MoeMemoryPressure.onTrimMemory(level)
         if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
@@ -45,6 +48,7 @@ class MiniCPMApplication : Application() {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        AppTimeline.note(AppTimeline.Kind.low_memory)
         MoeMemoryPressure.onLowMemory()
         Log.i(TAG, "onLowMemory enqueued; snapshot=${MoeMemoryPressure.snapshot()}")
     }

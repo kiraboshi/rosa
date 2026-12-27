@@ -14,6 +14,18 @@ object BuildNotes {
     class Build(val mark: String, val title: String, val lines: List<String>)
 
     val BUILDS: List<Build> = listOf(
+        Build("controlled-experiments", "Controlled experiments", listOf(
+            "Use load_tools for experiments and introspection. Call run_experiment with kind=tool_overhead, group=introspection and mode=live. Preview is free. Live runs require approval for three isolated calls on the current model with automatic rollback.",
+            "Use kind=prompt_size to measure adding synthetic text instead. Verify the original tools on your next request with inspect_context. Caches and billed calls persist.",
+        )),
+        Build("app-inspection", "Live app inspection", listOf(
+            "Load the introspection group. Start with inspect_app for the Control API map, inspect_app component=device for memory, inspect_timeline for app events and inspect_context for request costs.",
+            "Pass watchMs from 1 to 3000 with a component to compare two samples. The inspect_context tool reports character counts separately from actual token usage. Check fresh trace IDs before relying on previous observations.",
+        )),
+        Build("runtime-inspector", "Runtime Inspector", listOf(
+            "Use load_tools group introspection for runtime_state, inspect_config, inspect_capability, inspect_request, compare_runs, inspect_error and inspect_source. Traces cover this chat in this process. Use trace=previous for the last run.",
+            "Online and local agents can study the phone model with load_tools group neurons. Use prepare_neuron_lab to request loading it, then neuron_lab op=info or probe with payload.prompt. Keep the conversation route unchanged.",
+        )),
         Build(
             "build-4",
             "Build 4, 2026-12-26",

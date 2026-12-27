@@ -489,7 +489,7 @@ class AgentLoop(
                 is IllegalArgumentException -> AppEvent.Failure.INVALID
                 else -> AppEvent.Failure.OTHER
             }
-            Executed(AgentToolResult.error(e.message ?: e.javaClass.simpleName, cause), isError = true)
+            Executed(AgentToolResult.error(e.message ?: e.javaClass.simpleName, cause, ToolFailure.from(e)), isError = true)
         }
         val call = try {
             finalizeExecutedToolCall(context, message, prepared, executed)
@@ -546,13 +546,13 @@ class AgentLoop(
         run: ActiveRun,
     ): Preparation {
         val tool = context.tools.firstOrNull { it.name == toolCall.name }
-            ?: return Preparation.Immediate(AgentToolResult.error("Tool ${toolCall.name} not found", AppEvent.Failure.INVALID))
+            ?: return Preparation.Immediate(AgentToolResult.error("Tool ${toolCall.name} not found", AppEvent.Failure.INVALID, ToolFailure("UNKNOWN_TOOL")))
         return try {
             val preparedJson = tool.prepareArguments?.invoke(toolCall.arguments) ?: toolCall.arguments
             val args = AgentJson.parseArguments(preparedJson)
             JsonSchema.validate(tool.schema, args)?.let { violation ->
                 return Preparation.Immediate(
-                    AgentToolResult.error("Invalid arguments for ${tool.name}: $violation", AppEvent.Failure.INVALID)
+                    AgentToolResult.error("Invalid arguments for ${tool.name}: $violation", AppEvent.Failure.INVALID, ToolFailure("INVALID_ARGUMENTS"))
                 )
             }
             if (!run.work.isActive) {

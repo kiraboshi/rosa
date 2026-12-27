@@ -129,8 +129,8 @@ android {
         // to the layer-list icons in mipmap-anydpi/.
         minSdk = 24
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.5.14"
+        versionCode = 35
+        versionName = "0.5.17"
 
         // Where UpdateChecker looks for the update manifest. Kept out of the
         // Kotlin source so the endpoint can move without editing code:
@@ -1109,3 +1109,41 @@ afterEvaluate {
     tasks.findByName("mergeDebugJniLibFolders")?.dependsOn(prepareJniLibs)
     tasks.findByName("mergeReleaseJniLibFolders")?.dependsOn(verifyReleaseImageGenBundle)
 }
+
+// Bundle only reviewed implementation files. Nothing under filesDir, local
+// properties, generated secrets, build outputs or third party trees is indexed.
+val inspectorAssets = layout.buildDirectory.dir("generated/inspector")
+val indexInspectorSources = tasks.register("indexInspectorSources") {
+    val base = file("src/main/java/com/mobiinfer/demo")
+    val names = listOf(
+        "agent/AgentRuntime", "agent/AgentRuntimeProvider", "agent/AgentLoop", "agent/AgentTool",
+        "agent/ToolGroups", "agent/ToolCatalog", "agent/NeuronTools", "agent/RuntimeInspector",
+        "control/SettingsPart", "control/AppInspection", "control/AppTimeline", "control/ScreenBridge", "control/EnginePart",
+        "control/ControlRoutes", "control/ControlJson", "control/ChatPart", "control/ControlWorld",
+        "agent/ControlledExperiments", "agent/RequestFootprint", "agent/Compactor", "MiniCPMApplication",
+        "agent/RuntimeTrace", "agent/SourceIndex", "agent/StatusTools", "agent/EngineAgentLlmClient",
+        "agent/online/RoutedChatCompletionSource", "agent/SystemPromptBuilder", "agent/device/ToolOffer",
+        "agent/ui/UiPanelPolicy", "agent/ui/UiTool", "monitor/EngineTelemetry", "monitor/NeuronProbe",
+        "monitor/NeuronLab", "monitor/NeuronPanel", "monitor/NeuronLabPanel", "LlamaEngine",
+    )
+    val native = listOf("neuron_jni.cpp", "llama_jni.cpp", "moe_runtime.cpp")
+    val paths = names.map { "$it.kt" } + native.map { "cpp/$it" }
+    val files = names.map { base.resolve("$it.kt") } + native.map { file("src/main/cpp/$it") }
+    inputs.files(files)
+    outputs.dir(inspectorAssets)
+    doLast {
+        val out = inspectorAssets.get().asFile.resolve("runtime-src")
+        out.mkdirs()
+        val index = out.resolve("index.txt")
+        index.bufferedWriter().use { writer ->
+            files.forEachIndexed { i, src ->
+                val lines = src.readLines()
+                val key = src.nameWithoutExtension
+                out.resolve("$key.txt").writeText(lines.joinToString("\n"))
+                writer.appendLine("$key\t${paths[i]}\t${lines.size}")
+            }
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.directories.add(inspectorAssets.get().asFile.path)
+tasks.named("preBuild").configure { dependsOn(indexInspectorSources) }

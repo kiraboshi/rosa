@@ -5,6 +5,7 @@ import com.mobiinfer.demo.agent.device.AgentAccessActivity
 import rikka.shizuku.Shizuku
 import com.mobiinfer.demo.monitor.EngineTelemetry
 import com.mobiinfer.demo.control.ControlJson
+import com.mobiinfer.demo.control.AppTimeline
 import com.mobiinfer.demo.RuntimeLogBuffer
 import android.provider.Settings
 import android.content.Context
@@ -89,6 +90,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -322,6 +324,8 @@ object AgentRuntimeProvider {
         // Every call to a model is noted, the phone's and the online one's, for the dashboard.
         val calls = callLog(app)
         val made = AtomicReference<AgentRuntime>()
+        val trace = RuntimeTrace()
+        lateinit var catalog: ToolCatalog
         val router = RoutedChatCompletionSource(
             local = { request -> LlamaEngine.getInstance(app).agentCompletionSource().stream(request) },
             online = OnlineChatSource(
@@ -432,7 +436,10 @@ object AgentRuntimeProvider {
          * and whether a run is going. State and figures only: no words of any
          * conversation, and nothing a key was ever part of.
          */
-        suspend fun panelFeed(): String = AgentJson.write(mapOf("engine" to modelStatus(), "running" to (made.get()?.isRunning == true)))
+        suspend fun panelFeed(): String = AgentJson.write(mapOf(
+            "engine" to modelStatus(), "running" to (made.get()?.isRunning == true),
+            "inspector" to mapOf("lifecycle" to trace.lifecycle(), "timeline" to AppTimeline.read(8)["events"]),
+        ))
 
         /** `set_model_route`: as the Online chip does it, for the conversation that is running. */
         suspend fun switchRoute(to: SelfKnowledge.Where): String {
@@ -497,7 +504,9 @@ object AgentRuntimeProvider {
             openAccess = { openAccess(it) },
             confirm = { title, lines -> gate.confirm(title, lines) },
         )
+        val inspector = RuntimeInspector(app, trace, { catalog }) { title, lines -> gate.confirm(title, lines) }
         val neurons = NeuronTools(
+            checkLab = inspector::checkLab,
             model = { LlamaEngine.loadedModelId },
             session = NeuronProbe::session,
             run = { id, prompt, edits ->
@@ -558,7 +567,7 @@ object AgentRuntimeProvider {
                     },
                 )
             },
-            reserved = { baseTools().map { it.name }.toSet() + ToolGroups.NEURONS.tools + LoadToolsTool.NAME },
+            reserved = { baseTools().map { it.name }.toSet() + ToolGroups.NEURONS.tools + ToolGroups.INTROSPECTION.tools + LoadToolsTool.NAME },
             audit = audit,
         )
         plugins = manager
@@ -584,7 +593,6 @@ object AgentRuntimeProvider {
             granted = { permission -> ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED },
         )
         val loadedTools = LoadedTools()
-        lateinit var catalog: ToolCatalog
         val loadTools = LoadToolsTool({ catalog }, loadedTools)
         // The rules that act on what the agent does. A verdict and an action of theirs go to an audit of their own,
         // so the record of what the agent changed in itself is not crowded out by them.
@@ -602,8 +610,41 @@ object AgentRuntimeProvider {
             texts = decisionTexts(app),
             sends = { rule -> whereJudged(app, rule) },
         )
+        val experiments = ControlledExperiments(
+            owner = { made.get()?.currentSessionId },
+            tools = { catalog.current() },
+            trace = trace,
+            confirm = { title, lines -> gate.confirm(title, lines) },
+            target = { chat ->
+                // Never use the fallback router for probes. Recheck permission and the
+                // selected route for every sample, including after the user confirms.
+                val route = routeOf(app, chat)
+                val name = if (route == ChatRoute.ONLINE) "online" else "phone"
+                fun sameRoute() = made.get()?.isRunning == true && routeOf(app, chat) == route &&
+                    trace.executing(chat) == name
+                if (!sameRoute()) throw AgentArgError("Run this in an active chat without fallback")
+                if (route == ChatRoute.ONLINE) {
+                    val config = OnlineSettings.from(prefs)
+                    val key = ModelPrefsStore.getOnlineApiKey(prefs)
+                    if (key.isNullOrBlank()) throw AgentArgError("Online model not configured")
+                    ControlledExperiments.Target(name, config.model, OnlineChatSource(
+                        settings = { config.copy(thinking = com.mobiinfer.demo.agent.online.Thinking.OFF) },
+                        key = { key },
+                    )) {
+                        sameRoute() && config == OnlineSettings.from(prefs) && key == ModelPrefsStore.getOnlineApiKey(prefs)
+                    }
+                } else {
+                    val engine = LlamaEngine.getInstanceOrNull() ?: throw AgentArgError("Local engine unavailable")
+                    val model = LlamaEngine.loadedModelId ?: throw AgentArgError("Load a local model first")
+                    ControlledExperiments.Target(name, model, ChatCompletionSource { engine.agentCompletion(it) }) {
+                        sameRoute() && engine === LlamaEngine.getInstanceOrNull() && model == LlamaEngine.loadedModelId &&
+                            engine.hasLoopbackServer && engine.isReady
+                    }
+                }
+            },
+        )
         catalog = ToolCatalog(
-            all = { baseTools() + extension.all + manager.tools() + ruleTools.all + content.all + neurons.all + loadTools.create() },
+            all = { baseTools() + extension.all + manager.tools() + ruleTools.all + content.all + neurons.all + inspector.tools + experiments.tool + loadTools.create() },
             canRun = offer::offered,
             loaded = loadedTools,
         ).apply { sessionId = { made.get()?.currentSessionId } }
@@ -629,7 +670,14 @@ object AgentRuntimeProvider {
         val tools = { catalog.current().also { served.set(signature(it)) } }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope.launch { manager.ensureLoaded() }
+        scope.launch {
+            LlamaEngine.instances.collectLatest { engine ->
+                if (engine == null) trace.changed("none")
+                else engine.state.collect { state -> trace.changed(ControlJson.state(state)["name"].toString()) }
+            }
+        }
         val runtime = AgentRuntime(
+            inspector = trace,
             llm = llm,
             scope = scope,
             tools = tools,
@@ -654,7 +702,7 @@ object AgentRuntimeProvider {
                         skills = BuiltinSkills.all + skillStore.list(),
                         // A screenful of what is remembered; the rest is found with recall.
                         memory = servedMemory.get(),
-                    )
+                    ).also { trace.assembled(it.memory.size, it.skills.size, it.instructions.size) }
                 )
             },
             // Asked per run, so a model changed or reloaded in between is followed;

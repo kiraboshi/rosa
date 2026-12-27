@@ -31,5 +31,23 @@ class ToolCatalog(
     fun describe(group: ToolGroups.Group): List<Pair<String, String>> =
         all().filter { it.name in group.tools && canRun(it.name) }.map { tool -> tool.name to summary(tool) }
 
+    fun explain(name: String): Map<String, Any?> {
+        val group = ToolGroups.groupOf(name)
+        val tool = all().find { it.name == name }
+        val status = when {
+            tool == null -> "UNKNOWN"
+            !canRun(name) -> "ACCESS_UNAVAILABLE"
+            !loaded.offers(sessionId(), name) -> "GROUP_NOT_LOADED"
+            else -> "OFFERED"
+        }
+        return mapOf("status" to status, "group" to group?.key,
+            "next" to when (status) {
+                "GROUP_NOT_LOADED" -> "load_tools group=${group?.key}"
+                "ACCESS_UNAVAILABLE" -> "Review Permissions & access"
+                "OFFERED" -> "Check schema and runtime prerequisites. Consent is still enforced at execution."
+                else -> "Check tool name"
+            }, "schema" to tool?.schema)
+    }
+
     private fun summary(tool: AgentTool): String = tool.description.substringBefore(". ").trimEnd('.')
 }

@@ -159,6 +159,11 @@ internal class ControlRoutes(
         Route(method, path.split('/'), run)
 
     private val table = listOf(
+        route("GET", "v1/inspect") {
+            AppInspection(world, world, world, world, world).inspect(it.query("component"), it.int("watchMs", 0, 3000, 0))
+        },
+        route("GET", "v1/timeline") { AppTimeline.read(it.int("limit", 1, 64, 16)) },
+        route("GET", "v1/agent/context") { world.agentContext(it.query("conversation"), it.query("trace")) },
         route("GET", "v1/state") { world.state() },
         route("GET", "v1/engine") { world.engine() },
         route("GET", "v1/calls") { mapOf("calls" to world.calls(it.int("limit", 1, 200, 20))) },
@@ -186,6 +191,7 @@ internal class ControlRoutes(
 
         route("GET", "v1/agent/run") { world.agentRun() },
         route("GET", "v1/agent/events") { world.agentEvents(it.int("limit", 1, 100, 20), it.query("conversation")) },
+        route("GET", "v1/agent/trace") { world.agentTrace(it.query("conversation"), it.query("trace"), it.int("limit", 1, 96, 20)) },
         route("GET", "v1/agent/tools") { world.agentTools() },
         route("GET", "v1/agent/prompt") { world.agentPrompt() },
         route("PUT", "v1/agent/prompt") { world.agentSetPrompt(it.body.text("text", MAX_PROMPT), it.body.optBool("append") ?: false) },

@@ -12,6 +12,7 @@ import kotlin.math.abs
 internal class NeuronTools(
     private val model: () -> String?,
     private val session: () -> Long,
+    private val checkLab: suspend (String, Map<*, *>?) -> Unit = { _, _ -> },
     private val runJson: (suspend (Long, String, String) -> String)? = null,
     private val run: suspend (Long, String, IntArray) -> Any,
 ) {
@@ -107,6 +108,10 @@ internal class NeuronTools(
         executionMode = ToolExecutionMode.SEQUENTIAL,
     ) {
         val op = args.string("op")
+        if (op !in setOf("info", "state", "probe", "compare", "sweep", "interventions", "directions", "reset")) {
+            throw AgentArgError("Unknown lab operation")
+        }
+        checkLab(op, args["payload"] as? Map<*, *>)
         val payload = args["payload"]?.let { AgentJson.write(it) } ?: "{}"
         val runner = runJson ?: throw AgentArgError("Unified neuron_lab bridge is unavailable in this runtime")
         try {
@@ -125,8 +130,8 @@ internal class NeuronTools(
             throw AgentArgError("This native engine lacks Neuron Laboratory support")
         } catch (e: Exception) {
             throw AgentArgError(when (e.message) {
-                "unavailable" -> "Load a supported local model with Neuron Laboratory enabled"
-                "busy" -> "Local model is busy. Wait until inference finishes or call neuron_lab with op=reset."
+                "unavailable" -> "Local model or lab session unavailable. Check runtime_state."
+                "busy" -> "Local model is busy. Wait until inference finishes."
                 else -> e.message ?: "The local model could not complete this lab operation"
             })
         }
@@ -138,6 +143,7 @@ internal class NeuronTools(
         changes: List<Pair<NeuronTarget, Gain>>,
         summarize: (Any) -> Map<String, Any?>,
     ): AgentToolResult {
+        checkLab(if (changes.isEmpty()) "inspect" else "legacy_compare", null)
         val prompt = args.string("prompt")
         if (prompt.isBlank() || prompt.toByteArray().size > 4096) throw AgentArgError("Use a short nonempty prompt")
         try {
@@ -158,7 +164,7 @@ internal class NeuronTools(
             throw AgentArgError("This native engine lacks Neuron Laboratory support")
         } catch (e: Exception) {
             throw AgentArgError(when (e.message) {
-                "unavailable" -> "Load a supported local model with Neuron Laboratory enabled"
+                "unavailable" -> "Local model or lab session unavailable. Check runtime_state."
                 "stale" -> "Local model changed. Run inspect_neurons again."
                 "busy" -> "Local model is busy. Wait until inference finishes."
                 "prompt" -> "Use at most 64 tokens including special tokens"

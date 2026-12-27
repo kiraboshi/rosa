@@ -42,7 +42,10 @@ class RoutedChatCompletionSource(
 
     /** Pin the conversation to the request, but recheck its route and consent at collection. */
     internal fun streamFor(conversationId: String?, request: ChatCompletionRequest): Flow<StreamEvent> = flow {
-        if (route(conversationId) != ChatRoute.ONLINE) {
+        val observer = kotlin.coroutines.coroutineContext[com.mobiinfer.demo.agent.RouteObserver]
+        val remote = route(conversationId) == ChatRoute.ONLINE
+        observer?.record?.invoke(remote, false)
+        if (!remote) {
             emitAll(local.stream(request))
             return@flow
         }
@@ -78,6 +81,7 @@ class RoutedChatCompletionSource(
         if (shown || !canFallBack()) throw problem
 
         // Nothing was shown, so the turn can be the phone's as if it had been asked first.
+        observer?.record?.invoke(false, true)
         onFallBack()
         try {
             emitAll(

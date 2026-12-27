@@ -23,8 +23,8 @@ class AgentToolResult(
         fun text(text: String, details: Any? = null, terminate: Boolean? = null): AgentToolResult =
             AgentToolResult(listOf(ContentBlock.Text(text)), details, terminate)
 
-        fun error(message: String, failure: AppEvent.Failure = AppEvent.Failure.OTHER): AgentToolResult =
-            AgentToolResult(listOf(ContentBlock.Text(message)), failure = failure)
+        fun error(message: String, failure: AppEvent.Failure = AppEvent.Failure.OTHER, details: Any? = null): AgentToolResult =
+            AgentToolResult(listOf(ContentBlock.Text(message)), details = details, failure = failure)
     }
 }
 

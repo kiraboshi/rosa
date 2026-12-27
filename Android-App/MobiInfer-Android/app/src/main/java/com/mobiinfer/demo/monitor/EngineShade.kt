@@ -155,6 +155,11 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private val onlineWindow = onlineCard.row(R.string.online_row_window)
     private val onlineRoute = onlineCard.row(R.string.engine_online_route)
 
+    private val traceCard = card(R.string.runtime_inspector)
+    private val traceLines = traceCard.list().let { list ->
+        line().apply { setTextIsSelectable(true); list.addView(this) }
+    }
+
     private val callsCard = card(R.string.engine_card_calls)
     private val callList = callsCard.list()
 
@@ -298,7 +303,7 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
         // Without a model on the phone there is still the online model's card, and the calls both models took.
         val hasModel = reading.model != null
         renderChipset()
-        cards.isVisible = hasModel || online != null || chipset.isVisible
+        cards.isVisible = hasModel || online != null || chipset.isVisible || reading.inspector.isNotEmpty()
         scroll.isVisible = cards.isVisible
         emptyView.isVisible = !cards.isVisible
         modelCard.isVisible = hasModel
@@ -314,6 +319,9 @@ class EngineShade @JvmOverloads constructor(context: Context, attrs: AttributeSe
             renderMemory(reading)
         }
         renderOnline(online)
+        traceCard.isVisible = reading.inspector.isNotEmpty()
+        val trace = reading.inspector.joinToString("\n")
+        if (traceLines.text.toString() != trace) traceLines.text = trace
         renderCalls(reading.calls)
     }
 
