@@ -76,7 +76,9 @@ class AgentToolBudgetTest {
         val memory = MemoryTools(MemoryStore(File(root, "memory"))).all
         val content = ContentTools(NoContentActions, guard).all
         val neurons = NeuronTools({ null }, { 0L }) { _, _, _ -> error("unused") }.all
-        val everything = neurons + lookup + device + personal + elevatedTools(guard).all + UiTool.create() + PanelTools.all() + extension.all + decisions.all + status + memory + content
+        val inspector = com.mobiinfer.demo.agent.RuntimeInspector.definitions { _, _ -> error("unused") }
+        val experiment = com.mobiinfer.demo.agent.ControlledExperiments.definition { error("unused") }
+        val everything = listOf(experiment) + inspector + neurons + lookup + device + personal + elevatedTools(guard).all + UiTool.create() + PanelTools.all() + extension.all + decisions.all + status + memory + content
 
         // What the runtime offers at the start of every conversation: no group loaded.
         val loaded = LoadedTools()
@@ -98,10 +100,14 @@ class AgentToolBudgetTest {
         for (group in ToolGroups.ALL) loaded.load("chat", group.key)
         val full = catalog.current()
         // Preserve the existing limits and measure the optional lab separately.
-        val withoutLab = spend(full.filterNot { it.name in ToolGroups.NEURONS.tools })
+        val withoutLab = spend(full.filterNot { it.name in ToolGroups.NEURONS.tools || it.name in ToolGroups.INTROSPECTION.tools || it.name in ToolGroups.EXPERIMENTS.tools })
+        val experimentCost = spend(full) - spend(full.filterNot { it.name in ToolGroups.EXPERIMENTS.tools })
+        assertTrue("Experiments cost $experimentCost", experimentCost in 1..550)
+        val inspectorCost = spend(full) - spend(full.filterNot { it.name in ToolGroups.INTROSPECTION.tools })
+        assertTrue("Inspector costs $inspectorCost", inspectorCost in 1..2500)
         assertTrue("Non-lab tools cost $withoutLab characters", withoutLab <= MAX_CHARACTERS_LOADED)
         val fullCost = spend(full)
-        val labCost = fullCost - withoutLab
+        val labCost = fullCost - withoutLab - inspectorCost - experimentCost
         println("With every group loaded: $fullCost characters over ${full.size} tools ($labCost for neurons)")
         assertTrue(
             "with every group loaded the agent's tools and prompt come to $fullCost characters over ${full.size} tools:\n" + table(full),

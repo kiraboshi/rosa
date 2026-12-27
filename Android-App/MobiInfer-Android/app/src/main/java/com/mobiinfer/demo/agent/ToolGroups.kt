@@ -37,13 +37,21 @@ object ToolGroups {
         what = "reading text messages, the call log and notifications",
     )
 
-    val NEURONS = Group(
-        key = "neurons",
-        tools = setOf("inspect_neurons", "compare_neurons", "neuron_lab"),
-        what = "local model activations and reversible ablation",
+    val INTROSPECTION = Group(
+        key = "introspection",
+        tools = setOf("inspect_app", "inspect_timeline", "inspect_context", "runtime_state", "compare_runs", "inspect_config", "inspect_capability", "inspect_request", "inspect_error", "inspect_source"),
+        what = "Runtime Inspector: app map, context, timeline, state, source",
     )
 
-    val ALL: List<Group> = listOf(PLUGINS, DECISIONS, CONTENT, NEURONS)
+    val NEURONS = Group(
+        key = "neurons",
+        tools = setOf("inspect_neurons", "compare_neurons", "neuron_lab", "prepare_neuron_lab"),
+        what = "Neuron Lab on local target, even online. Never switch route for lab",
+    )
+
+    val EXPERIMENTS = Group("experiments", setOf("run_experiment"), "controlled A/B tests with rollback")
+
+    val ALL: List<Group> = listOf(PLUGINS, DECISIONS, CONTENT, NEURONS, INTROSPECTION, EXPERIMENTS)
 
     fun byKey(key: String): Group? = ALL.firstOrNull { it.key == key }
 

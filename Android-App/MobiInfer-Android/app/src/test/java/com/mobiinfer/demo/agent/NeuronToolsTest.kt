@@ -57,12 +57,14 @@ class NeuronToolsTest {
         val loaded = LoadedTools()
         lateinit var catalog: ToolCatalog
         val load = LoadToolsTool({ catalog }, loaded)
-        catalog = ToolCatalog({ tools + load.create() }, { true }, loaded)
+        val labTools = tools + RuntimeInspector.definitions { _, _ -> error("unused") }
+            .filter { it.name == "prepare_neuron_lab" }
+        catalog = ToolCatalog({ labTools + load.create() }, { true }, loaded)
         catalog.sessionId = { "one" }
         assertTrue(catalog.current().single().description.contains("neurons"))
         assertTrue(load.create().call("""{"group":"neurons"}""").contains("inspect_neurons"))
-        assertEquals(ToolGroups.NEURONS.tools, tools.map { it.name }.toSet())
-        assertTrue(tools.all { it.executionMode == ToolExecutionMode.SEQUENTIAL && it in catalog.current() })
+        assertEquals(ToolGroups.NEURONS.tools, labTools.map { it.name }.toSet())
+        assertTrue(labTools.all { it.executionMode == ToolExecutionMode.SEQUENTIAL && it in catalog.current() })
         val row = AgentJson.parseObject(inspect.call(prompt))
         assertEquals(7L, row["session"])
         assertEquals("local-test", row["localModel"])

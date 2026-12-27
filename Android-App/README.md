@@ -84,6 +84,55 @@ Run host JVM tests from `Android-App/MobiInfer-Android` with `./gradlew :app:tes
 | Panels and the wide-screen layout | [Panel tools](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/agent/ui) · [Stage and dashboard](MobiInfer-Android/app/src/main/java/com/mobiinfer/demo/monitor) |
 | Local model integration | [Native bridge](MobiInfer-Android/app/src/main/cpp) · [Gradle configuration](MobiInfer-Android/app/build.gradle.kts) |
 
+## Runtime Inspector
+
+In an Agent chat, ask “Use Runtime Inspector to check which model is answering and whether Neuron Laboratory can run. Keep my route unchanged.” Both phone and online agents can inspect the phone. The online provider receives the tool results the agent uses.
+
+The agent can use `load_tools` with `{"group":"introspection"}`. Open the engine dashboard to see recent trace steps for the displayed conversation.
+
+| Tool | What it reports |
+| --- | --- |
+| `inspect_app` | Discover Control API components or pass a `component` to read live state. Set `watchMs` from 1 to 3000 to sample twice and see the previous values of changed fields. |
+| `inspect_timeline` | Recent app events alongside the current chat's trace. Run offsets in milliseconds are relative to `startedAtMs`. App events have wall-clock `atMs` and may reflect unrelated activity. |
+| `inspect_context` | Latest model request in the chosen run, with message sizes by role, system prompt and memory counts, tool groups, compactions, input, output and cache usage when reported. Use `trace` to select a previous run. |
+| `runtime_state` | Current executing route, configured route, selected and loaded phone models, recent engine states, expert cache and laboratory readiness |
+| `inspect_config` | Installed version, backend, context, memory limits and tool groups |
+| `inspect_capability` | Registration, group, availability and schema for a named `tool`. Consent checks still apply when the tool runs. |
+| `inspect_request` and `inspect_error` | Run events or just failures. Use `trace` with `latest`, `previous` or a returned ID. The active run counts as latest. |
+| `compare_runs` | The last two completed runs in the chat, including elapsed time, token counts and tool failures |
+| `inspect_source` | Packaged Kotlin and selected C++ sources. Use mode `list`, `read` with `file` and one-based `line`, or `search`, `symbol` and `callers` with `query`. Matches are lexical and cover selected files only. |
+
+Traces are held in memory for up to 16 agent runs with 96 events each. Timings are milliseconds from the start of the run. Counts can be absent if the provider did not report them. Traces omit message bodies, arguments and result text. Engine state is shared across the app. Panels using `mobi.subscribe` receive recent steps in `feed.trace` and engine transitions in `feed.inspector.lifecycle` and recent app events in `feed.inspector.timeline`. Authenticated control clients can read `GET /v1/agent/trace?conversation=ID&limit=20`.
+
+### Controlled experiments
+
+In Agent mode, try “Load introspection and experiments. Run a live tool overhead experiment for introspection, then verify the restored tool size with inspect_context.” Both online and phone models can do this.
+
+Use `load_tools` with `{"group":"experiments"}`. The `run_experiment` tool defaults to a preview with no model calls. For live measurements choose one of these requests.
+
+| Request | What changes during the middle call |
+| --- | --- |
+| `{"kind":"tool_overhead","group":"introspection","mode":"live"}` | Omit only the named group's tool definitions. Load that group first. The test holds the other definitions, including load_tools, constant. |
+| `{"kind":"prompt_size","mode":"live"}` | Add 896 characters of fixed synthetic text while keeping the tool definitions identical. |
+
+After confirmation, the current model receives a baseline, a variant and the restored baseline. Each uses a short synthetic prompt and the offered tool definitions, including any active plugin schemas. Each call requests at most eight output tokens. No chat transcript, memory or system instructions are copied into the probes. Responses are discarded and proposed actions never run.
+
+Only a private request changes. The override is removed even on cancellation, timeout or failure. No preferences, routes or chat tools are edited. The experiment stops if its target or offered tools change. There is no fallback. A live test can affect caches, telemetry, memory usage and online charges. These effects persist. The time limit for all three probes is three minutes after approval.
+
+The result shows tool JSON character counts, input, output and cache tokens when reported, time to first delta and elapsed time. The token difference is withheld when baseline token counts are missing or disagree. Timing is descriptive because cache warmth varies. `inspect_request` records experiment phases including rollback. `inspect_context` measures the ordinary agent request and can confirm its tools are unchanged afterward.
+
+### Investigate app behavior
+
+Try “Use the Control API map to check which services are running. Compare two readings of device memory one second apart. Show the current request cost and check the timeline for recent exits.”
+
+The app and the authenticated `GET /v1/inspect` endpoint share the same filtered Control API readers. Agent inspection works with the HTTP listener off. Neither route through this map can dispatch arbitrary requests, change permissions or read drafts, raw logs, chat text or credentials. An online provider can see the summaries used by its agent.
+
+- Choose a component from `engine`, `cache`, `device`, `models`, `services`, `api`, `settings`, `permissions`, `rules`, `screen`, `agent`, `context` and `timeline`. Follow the returned source with `inspect_source`. For example, query `GET /v1/inspect?component=device&watchMs=1000`.
+- Use `GET /v1/agent/context?conversation=ID&trace=latest` for the last request. Character counts describe the agent request before provider formatting. Savings from omitting a group measure tool JSON characters only. They do not predict token savings or change the request. A first delta can be a tool call or reasoning before visible text.
+- Use `GET /v1/timeline?limit=16` to read the app-wide history. Up to 64 timestamped event types and numeric values are kept in app-private, non-backed-up storage. They include engine loads, lifecycle and memory callbacks, service activity (1 for active, 0 for inactive) and recent Android process exits on Android 11 or later. Exit values are Android reason codes. Writes are batched and the latest events may be lost on sudden termination.
+
+To test the local model from either route, load group `neurons`. If the selected model is installed but unloaded, `prepare_neuron_lab` requests permission to load it. If the loaded model has a capture session but fails the native info check, `prepare_neuron_lab` can request a reload that clears the live local context. Run `neuron_lab` with `{"op":"info"}`, then `{"op":"probe","payload":{"prompt":"The capital of France is","logits_top_k":3}}`. Use short raw prompts for isolated experiments. Reset, persistent changes and experiments that may clear live context can require approval.
+
 ## Inspect feed-forward neurons
 
 Load a local model, tap the engine status pill in chat, and choose **Neuron analysis → Capture step**. If the model is idle, close the dashboard, send a local message and reopen it. The next single-sequence inference step on the main model supplies the sample. A prompt batch, speculative verification or a local API request can supply that step, so the sample may differ from the last token displayed in chat.

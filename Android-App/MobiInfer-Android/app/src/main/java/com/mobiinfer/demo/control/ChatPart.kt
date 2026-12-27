@@ -163,6 +163,16 @@ internal class AgentPart(context: Context, audit: ControlAudit) : ControlPart(co
                 .map { ControlJson.event(it) },
         )
 
+    override suspend fun agentContext(conversation: String?, trace: String?): Map<String, Any?> {
+        val runtime = AgentRuntimeProvider.peek() ?: return mapOf("status" to "no_trace")
+        return runtime.inspector.context(conversation?.let(::checked) ?: runtime.currentSessionId, trace)
+    }
+
+    override suspend fun agentTrace(conversation: String?, trace: String?, limit: Int): Map<String, Any?> {
+        val runtime = AgentRuntimeProvider.peek() ?: return mapOf("status" to "no_trace")
+        return runtime.inspector.read(conversation?.let(::checked) ?: runtime.currentSessionId, trace, limit = limit)
+    }
+
     override suspend fun agentTools(): Map<String, Any?> {
         val runtime = AgentRuntimeProvider.peek() ?: return mapOf("made" to false, "tools" to emptyList<Any?>(), "groups" to emptyList<Any?>())
         return mapOf(

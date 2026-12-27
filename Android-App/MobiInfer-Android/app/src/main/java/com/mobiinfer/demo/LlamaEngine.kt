@@ -75,8 +75,12 @@ class LlamaEngine private constructor(
     companion object {
         private val TAG = LlamaEngine::class.java.simpleName
 
-        @Volatile
-        private var instance: LlamaEngine? = null
+        // The agent may start before the engine or survive its replacement.
+        private val liveEngine = MutableStateFlow<LlamaEngine?>(null)
+        internal val instances = liveEngine.asStateFlow()
+        private var instance: LlamaEngine?
+            get() = liveEngine.value
+            set(value) { liveEngine.value = value }
 
         /** Id of the model currently loaded in the engine (null when none). */
         @Volatile

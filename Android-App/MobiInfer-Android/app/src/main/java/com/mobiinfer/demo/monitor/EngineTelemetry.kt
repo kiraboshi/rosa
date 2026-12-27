@@ -104,6 +104,7 @@ class EngineTelemetry(
         val online: OnlineFacts? = null,
         /** The last calls to either model, the newest first; empty where none are logged. */
         val calls: List<CallRecord> = emptyList(),
+        val inspector: List<String> = emptyList(),
     )
 
     /** Size of the expert files, which do not change while the model is loaded. */
@@ -114,6 +115,7 @@ class EngineTelemetry(
 
     /** The log of the calls both models took, the newest first. */
     var calls: (() -> List<CallRecord>)? = null
+    var inspector: (() -> List<String>)? = null
 
     suspend fun read(): Reading = withContext(Dispatchers.IO) {
         val moe = engine.readMoeWindowStats()
@@ -135,6 +137,7 @@ class EngineTelemetry(
             thermalHeadroomC = thermal.read(),
             online = online?.invoke(),
             calls = calls?.invoke().orEmpty(),
+            inspector = inspector?.invoke().orEmpty(),
         )
     }
 

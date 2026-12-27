@@ -57,6 +57,7 @@ class AgentRuntime(
     private val promptChanged: () -> Boolean = { false },
     /** The question open right now, if the owner keeps one; text typed while it is open answers it. */
     private val questions: OpenQuestions? = null,
+    val inspector: RuntimeTrace = RuntimeTrace(),
     /** What a panel that asked for the feed is given, as JSON; null when there is nothing to feed it with. */
     private val panelFeed: suspend () -> String? = { null },
 ) {
@@ -73,7 +74,9 @@ class AgentRuntime(
         val stopRequested = AtomicBoolean(false)
 
         /** For work of the runtime's own between two loop runs, such as a summary; aborted with the run. */
-        val sideWork = SupervisorJob(job)
+        // Attaching a child starts a lazy parent. Wait until the run actually
+        // needs side work so the first prompt cannot race RunStarted and its trace.
+        val sideWork by lazy { SupervisorJob(job) }
     }
 
     private val lock = Any()
@@ -148,7 +151,18 @@ class AgentRuntime(
         // One per run: a tool that failed the same way three times in a run is said to be hopeless.
         val repeats = RepeatGuard()
         val loop = AgentLoop(
-            llm,
+            AgentLlmClient { request, delta ->
+                inspector.infer(sessionId, request, contextWindow()) {
+                    var first = true
+                    llm.stream(request) { part, partial ->
+                        if (first) {
+                            first = false
+                            inspector.firstDelta(sessionId)
+                        }
+                        delta(part, partial)
+                    }
+                }
+            },
             AgentLoopConfig(
                 steeringMessages = ::takeSteering,
                 prepareNextTurn = { turn -> prepareNextTurn(turn, projection) },
@@ -171,6 +185,7 @@ class AgentRuntime(
         publish()
         // Before the job starts, so no step of the run comes before it.
         replyChoices?.invalidate()
+        inspector.begin(sessionId)
         note(events.started(byDecision))
         job.start()
         return true
@@ -242,7 +257,13 @@ class AgentRuntime(
         tools().firstOrNull { it.name == name }?.execute(ToolCallContext("panel", AgentArgs(args)) {})
 
     /** What a panel that asked for the feed is given: the engine's readings and whether a run is going. */
-    suspend fun panelFeed(): String? = panelFeed()
+    suspend fun panelFeed(conversation: String? = null): String? {
+        val feed = panelFeed() ?: return null
+        if (conversation == null) return feed
+        return AgentJson.write(AgentJson.parseObject(feed) + mapOf(
+            "trace" to inspector.read(conversation, limit = 6),
+        ))
+    }
 
     /** The tools on offer, each with the first sentence of what it is for. */
     fun describeTools(): List<Pair<String, String>> = tools().map { tool ->
@@ -276,6 +297,7 @@ class AgentRuntime(
             if (requested) projection.announceNextReply(Compactor.NOTHING_NOTE)
             return if (context === turn.context) null else AgentLoopTurnUpdate(context)
         }
+        inspector.compacted(context.messages.size, result.messages.size)
         projection.announceNextReply(result.note)
         return AgentLoopTurnUpdate(AgentContext(context.systemPrompt, ArrayList(result.messages), context.tools))
     }
@@ -302,7 +324,10 @@ class AgentRuntime(
                 // Asked for before the run began: the earlier conversation is summarized first.
                 val result = compactor()?.compact(context.messages)
                 projection.announceNextReply(result?.note ?: Compactor.NOTHING_NOTE)
-                result?.let { context = AgentContext(context.systemPrompt, ArrayList(it.messages), context.tools) }
+                result?.let {
+                    inspector.compacted(context.messages.size, it.messages.size)
+                    context = AgentContext(context.systemPrompt, ArrayList(it.messages), context.tools)
+                }
             }
             var prompts = listOf<AgentMessage>(prompt)
             // A prompt of the runtime's own, which resumes after a compaction; not shown.
@@ -313,6 +338,9 @@ class AgentRuntime(
                 loop.run(prompts, context) { event ->
                     val isOwn = own != null && event is AgentEvent.MessageStart && event.message === own ||
                         own != null && event is AgentEvent.MessageEnd && event.message === own
+                    if (event is AgentEvent.ToolExecutionStart || event is AgentEvent.ToolExecutionEnd) {
+                        inspector.event(sessionId, event)
+                    }
                     if (!isOwn) projection.apply(event)
                     publish()
                     if (!isOwn && event !is AgentEvent.MessageUpdate && event !is AgentEvent.ToolExecutionUpdate) {
@@ -339,6 +367,7 @@ class AgentRuntime(
                 if (result != null) {
                     // The request did not fit: the context is shrunk and the run goes on
                     // from there. The error it ended with is only a note on screen.
+                    inspector.compacted(context.messages.size, result.messages.size, overflow = true)
                     compactedAfterOverflow = true
                     projection.softenLastError(result.note)
                     publish()
@@ -361,6 +390,7 @@ class AgentRuntime(
         } finally {
             current?.sideWork?.cancel()
             projection.finish()
+            inspector.end(sessionId, projection.snapshot().failure != null)
             synchronized(lock) {
                 if (run === current) run = null
                 publish()

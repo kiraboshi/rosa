@@ -22,10 +22,12 @@ internal object ActivityTracker : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityResumed(activity: Activity) {
+        AppTimeline.note(AppTimeline.Kind.resumed)
         resumed = activity
     }
 
     override fun onActivityPaused(activity: Activity) {
+        AppTimeline.note(AppTimeline.Kind.paused)
         if (resumed === activity) resumed = null
     }
 

@@ -933,7 +933,7 @@ class MainActivity : AppCompatActivity() {
                 if (container === stagePane.panelSlot) showStagePanelAgain() else chatAdapter.showPanelAgain(container)
             },
             // The feed, when a panel asks for it; it does not wake the agent for that.
-            feed = { AgentRuntimeProvider.peek()?.panelFeed() },
+            feed = { AgentRuntimeProvider.peek()?.panelFeed(currentConversationId) },
         )
         chatAdapter.setOnSuggestionImageClick {
             when {
@@ -2184,6 +2184,7 @@ class MainActivity : AppCompatActivity() {
     /** The dashboard's reading for this engine, asked each time for the online model's side and the calls both models took. */
     private fun newEngineTelemetry(): EngineTelemetry = EngineTelemetry(applicationContext, engine).also { made ->
         made.online = { AgentRuntimeProvider.onlineFacts(applicationContext, currentConversationId) }
+        made.inspector = { AgentRuntimeProvider.peek()?.inspector?.display(currentConversationId).orEmpty() }
         made.calls = { AgentRuntimeProvider.recentCalls(applicationContext, EngineShade.MAX_CALL_ROWS) }
         engineTelemetry = made
     }

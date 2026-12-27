@@ -47,6 +47,7 @@ class ControlRoutesTest {
         override suspend fun conversationOpen(id: String) = note("conversationOpen", id)
         override suspend fun chatSend(conversation: String?, text: String, via: String) = note("chatSend", conversation, text, via)
         override suspend fun stop() = note("stop")
+        override suspend fun agentContext(conversation: String?, trace: String?) = note("agentContext", conversation, trace)
         override suspend fun agentRun() = note("agentRun")
         override suspend fun agentEvents(limit: Int, conversation: String?) = note("agentEvents", limit, conversation)
         override suspend fun agentTools() = note("agentTools")
@@ -105,10 +106,22 @@ class ControlRoutesTest {
     private fun json(reply: Reply): String = (reply as Reply.Json).body
 
     @Test
+    fun inspectionRoutesShareControlReadsAndBoundQueries() {
+        assertTrue(json(call("GET", "/v1/inspect")).contains("/v1/servers"))
+        assertTrue(json(call("GET", "/v1/inspect?component=services")).contains("services"))
+        assertEquals("servers()", world.calls.last())
+        assertTrue(json(call("GET", "/v1/timeline")).contains("events"))
+        for (url in listOf("/v1/inspect?component=logs", "/v1/inspect?watchMs=3001", "/v1/timeline?limit=65")) {
+            assertEquals(400, (call("GET", url) as Reply.Json).status)
+        }
+    }
+
+    @Test
     fun everyReadReachesItsOwnPart() {
         for ((target, name) in listOf(
             "/v1/state" to "state()", "/v1/engine" to "engine()", "/v1/calls?limit=5" to "calls(5)", "/v1/calls" to "calls(20)",
             "/v1/models" to "models()", "/v1/servers" to "servers()", "/v1/logs?source=pipeline&q=boom" to "logs(pipeline, 200, boom)",
+            "/v1/agent/context?conversation=chat&trace=previous" to "agentContext(chat, previous)",
             "/v1/agent/run" to "agentRun()", "/v1/agent/events?limit=3" to "agentEvents(3, null)",
             "/v1/agent/tools" to "agentTools()", "/v1/agent/prompt" to "agentPrompt()", "/v1/decisions" to "decisions()",
             "/v1/consents" to "consents()", "/v1/questions" to "questions()", "/v1/settings" to "settings()", "/v1/screen" to "screen()",
