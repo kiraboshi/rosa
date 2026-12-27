@@ -276,8 +276,8 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  draft-release:
-    name: Sign APKs and draft GitHub release
+  publish-release:
+    name: Sign APKs and publish GitHub release
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [android, host, host-asan-ubsan, python]
     runs-on: ubuntu-24.04
@@ -315,7 +315,7 @@ jobs:
             grep -Fx "Signer #1 certificate SHA-256 digest: ${CERT_SHA256:?Missing Rosa certificate digest}" certificate.txt
           done
           sha256sum "Rosa-${GITHUB_REF_NAME}-arm64-v8a-"{cpu,accelerated}.apk > SHA256SUMS
-      - name: Create draft with both signed APKs and checksums
+      - name: Publish release with both signed APKs and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -327,6 +327,6 @@ jobs:
             echo "::error::A release already exists for $tag"
             exit 1
           fi
-          gh release create "$tag" --repo "$repo" --verify-tag --draft --title "Rosa $tag" \
+          gh release create "$tag" --repo "$repo" --verify-tag --title "Rosa $tag" \
             --notes "Choose one ARM64 APK for Android 7.0 or later. The accelerated build includes CPU, Vulkan GPU, Qualcomm Hexagon NPU and image generation on supported devices. The smaller CPU build omits these accelerators and image generation. Both use digital.xingxing.rosa." \
             --generate-notes "Rosa-${tag}-arm64-v8a-"{cpu,accelerated}.apk SHA256SUMS
