@@ -112,6 +112,38 @@ class UpdateCheckerTest {
     )
 
     @Test
+    fun githubOffersNewerTagAgainAfterLaterAndSkipsOlderOrCurrentReleases() = runBlocking {
+        val prefs = FakeSharedPreferences()
+        val url = RosaReleases.LATEST
+        val info = sampleInfo.copy(versionCode = null, versionName = "0.5.18")
+        var requests = 0
+        suspend fun check(day: Long, installed: String, manual: Boolean = false) =
+            UpdateChecker.checkWithCandidates(
+                prefs = prefs,
+                nowMs = day * UpdateChecker.CHECK_INTERVAL_MS,
+                force = manual,
+                installedVersionCode = 35,
+                installedVersionName = installed,
+                candidateUrls = listOf(url),
+                fetcher = { requested, etag ->
+                    requests++
+                    assertEquals(url, requested)
+                    assertNull(etag)
+                    UpdateChecker.ManifestFetchResult.Ok("release", "etag")
+                },
+                parser = { info },
+            )
+        assertEquals(UpdateCheck.Available(info), check(1, "0.5.17"))
+        check(1, "0.5.17")
+        assertEquals(1, requests)
+        assertEquals(UpdateCheck.Available(info), check(1, "0.5.17", manual = true))
+        assertEquals(UpdateCheck.Available(info), check(2, "0.5.17"))
+        assertEquals(UpdateCheck.UpToDate, check(3, "0.5.18"))
+        assertEquals(UpdateCheck.UpToDate, check(3, "0.5.19", manual = true))
+        assertEquals(5, requests)
+    }
+
+    @Test
     fun etagPrefKeyIsDeterministicAndDistinctPerUrl() {
         val k1 = UpdateChecker.etagPrefKey(primaryUrl)
         val k2 = UpdateChecker.etagPrefKey(globalUrl)

@@ -30,7 +30,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Downloads an update APK from the mirror list in update.json and installs it
+ * Downloads an update APK from GitHub Releases or a configured manifest and installs it
  * through the system package installer.
  *
  * Security & integrity gates:
@@ -119,7 +119,7 @@ object ApkUpdater {
             for (url in rankedMirrors) {
                 ensureActive()
                 try {
-                    if (fetch(url, out, info, onProgress) && isInstallable(context, out)) {
+                    if (fetch(url, out, info, onProgress) && isInstallable(context, out, info.versionName)) {
                         return@withContext out
                     }
                     Log.w(TAG, "rejected $url")
@@ -354,7 +354,7 @@ object ApkUpdater {
     }
 
     /** Package name, version and signer must all match what is installed. */
-    fun isInstallable(context: Context, apk: File): Boolean {
+    fun isInstallable(context: Context, apk: File, expectedVersion: String? = null): Boolean {
         val pm = context.packageManager
         return try {
             val archive = pm.getPackageArchiveInfo(apk.absolutePath, signerFlags()) ?: return false
@@ -366,7 +366,15 @@ object ApkUpdater {
                 @Suppress("DEPRECATION")
                 archive.versionCode.toLong()
             }
-            if (archiveCode < UpdateChecker.installedVersionCode(context)) return false
+            val installedCode = UpdateChecker.installedVersionCode(context)
+            if (archiveCode <= installedCode || installedCode <= 0) return false
+            if (context.resources.getBoolean(R.bool.rosa_github_updates)) {
+                val name = archive.versionName ?: return false
+                if (expectedVersion != null && name != expectedVersion) return false
+                if (RosaReleases.isNewer(name, UpdateChecker.installedVersionName(context)) != true) return false
+                val installedVariant = RosaReleases.variant(context.applicationInfo.sourceDir) ?: return false
+                if (RosaReleases.variant(apk.absolutePath) != installedVariant) return false
+            }
 
             val mine = signerDigest(context, null) ?: return false
             val theirs = signerDigest(context, apk) ?: return false
